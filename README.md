@@ -120,6 +120,7 @@ npm run test:history
 npm run test:voice
 npm run eval:setup
 npm run eval
+npm run eval:cache
 ```
 
 With the voice assets prepared, run `npm run test:voice -- --kokoro` to check playback of two sentences and `node test/transcribe.browser.mjs` to dictate a fictional question. Add `--webkit` to either command to check WebKit.
@@ -136,6 +137,10 @@ To inspect individual replies, run this from the repository root after generatin
 mkdir -p test-results
 npm --prefix evals run evaluate -- --output ../test-results/buyer-evals.json
 ```
+
+The [cache evals](evals/cache-cases.json) pair equivalent buyer questions with similar questions that need their own answer. Run `npm run eval:cache` for all eight supported topics. Each scenario starts a disposable local Worker and SQLite database. A local model fixture counts inference requests. A hit must make zero calls, replay the original answer and verified citations, and issue a fresh receipt. The suite also exercises language and style changes, conversation history, expiry, and recovery after a model failure.
+
+With Ollama running on port 11434 and the model installed, run `npm run eval:cache -- --ollama qwen2.5:7b` to repeat the settlement scenario with real inference. Both cache commands start their own Worker.
 
 | File | What to look for |
 | --- | --- |

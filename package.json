@@ -16,6 +16,8 @@
     "references:refresh": "node scripts/index-references.mjs --refresh",
     "model:local": "node scripts/local-model.mjs",
     "eval": "npm --prefix evals run evaluate",
+    "eval:cache": "node evals/cache.eval.mjs",
+    "preeval:cache": "node scripts/index-references.mjs",
     "preeval": "node scripts/index-references.mjs",
     "review:local": "node scripts/review-local.mjs",
     "eval:setup": "cd evals && npm ci --legacy-peer-deps --include=optional --no-fund",

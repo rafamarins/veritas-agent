@@ -1,0 +1,50 @@
+[
+  {
+    "topic": "deposit-3",
+    "first": "Do I pay the contract deposit on top of my mortgage deposit?",
+    "equivalent": "Do I pay a sales deposit in addition to the bank deposit?",
+    "different": ["Do I pay the contract deposit on top of my mortgage deposit if the seller needs it early?"]
+  },
+  {
+    "topic": "search-9",
+    "first": "What should a buyer look out for at an open house?",
+    "equivalent": "What should I pay attention to during a property viewing?",
+    "different": ["What should I look for at an open home after it flooded?", "What should I avoid doing at an open home?"]
+  },
+  {
+    "topic": "inspect-1",
+    "first": "What's the difference between a building inspection and a LIM?",
+    "equivalent": "Can a LIM replace a building inspection?",
+    "different": ["Can a building inspection replace a LIM?", "Can a LIM replace a building inspection for the conversion at 12 Fictional Lane?"]
+  },
+  {
+    "topic": "offer-7",
+    "first": "Which items are normally included in a house sale?",
+    "equivalent": "Which chattels usually come with a property sale?",
+    "different": ["Which chattels usually come with a property sale if the agreement excludes the heat pump?"]
+  },
+  {
+    "topic": "mortgage-1",
+    "first": "What do principal and interest mean on a home loan?",
+    "equivalent": "What's the difference between interest and principal for a mortgage?",
+    "different": ["What do principal and interest mean for my $500,000 mortgage?", "What is my lender's interest rate today?"]
+  },
+  {
+    "topic": "settlement-1",
+    "first": "Can you explain the settlement day process?",
+    "equivalent": "What normally happens on the day of settlement?",
+    "different": ["What happens on settlement day if the funds are late?", "What happens after settlement day?"]
+  },
+  {
+    "topic": "settlement-2",
+    "first": "What should I look for during a pre-settlement walk-through?",
+    "equivalent": "What should a buyer check at the pre-settlement inspection?",
+    "different": ["What should I check at the pre-settlement inspection if the oven has gone missing?"]
+  },
+  {
+    "topic": "agents-1",
+    "first": "Who is the listing agent working for?",
+    "equivalent": "Who does a selling agent represent?",
+    "different": ["Who does the buyer's agent represent?", "Who does my agent represent if we both signed their contract?"]
+  }
+]
