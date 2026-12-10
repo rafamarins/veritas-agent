@@ -364,18 +364,19 @@ export async function ask(
       /^You have used up your daily free allocation of 10,000 neurons\b/iu.test(error?.message)
     );
     const pause = dailyLimit ? dailyChatPause() : undefined;
+    const fallback = context.sources
+      .filter((s, i, all) => all.findIndex((other) => other.sourceId === s.sourceId) === i)
+      .slice(0, 2);
+    if (publisher && fallback.some((s) => s.sourceId === publisher.sourceId) &&
+        !fallback.some((s) => s.sourceId === guide.sourceId)) {
+      fallback.push(guide);
+    }
     return {
       mode: 'sources',
       answer: pause?.message ??
         'I couldn’t verify an AI answer this time. Here are the closest passages I found.',
       ...(pause && { availability: pause.availability }),
-      citations: publisher ? [citation(publisher), citation(guide)] : context.sources
-        .filter(
-          (s, i, all) =>
-            all.findIndex((other) => other.sourceId === s.sourceId) === i,
-        )
-        .slice(0, 2)
-        .map(citation),
+      citations: fallback.map(citation),
     };
   }
 }

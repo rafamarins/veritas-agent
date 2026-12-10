@@ -176,6 +176,20 @@ test('asbestos assessment advice and publisher guidance keep their own quotation
   }
 });
 
+test('the source-only fallback preserves ranked consent evidence on a mixed hazard follow-up', async () => {
+  const pill = answers.find((a) => a.id === 'inspect-1');
+  const context = contextFor([{ ...pill, citations: [{ sourceId: pill.id }] }],
+    'Could asbestos in that roof affect building consent requirements?');
+  const ranked = [...new Set(context.sources.map((s) => s.sourceId))].slice(0, 2);
+  assert.ok(ranked.includes('ref-10'));
+  for (const error of ['Model unavailable', '3036: quota exceeded']) {
+    const reply = await ask({ AI: { run: async () => { throw Error(error); } } }, context);
+    assert.equal(reply.mode, 'sources');
+    assert.deepEqual(reply.citations.slice(0, 2).map((c) => c.sourceId), ranked);
+    assert.equal(Boolean(reply.availability), error.startsWith('3036'));
+  }
+});
+
 test('an optional guide citation cannot displace explicit sources or sections at the display limit', () => {
   const sources = ['A first passage.', 'B passage.', 'C passage.', 'A second passage.', 'Guide advice.']
     .map((text, i) => ({ key: 'S' + (i + 1), sourceId: ['a', 'b', 'c', 'a', 'guide'][i], text, quote: text }));
@@ -312,7 +326,8 @@ test('daily neuron exhaustion shows the next NZ reset and keeps the matching sou
     t.mock.timers.setTime(Date.parse(now));
     const reply = await ask(failure(message), context);
     assert.equal(reply.mode, 'sources');
-    assert.equal(reply.answer, `Chat is unavailable until ${expected} (New Zealand time).`);
+    // ICU versions differ on the comma between the weekday and the date.
+    assert.equal(reply.answer.replace(/,(?= \d)/u, ''), `Chat is unavailable until ${expected} (New Zealand time).`);
     const reset = Date.parse(reply.availability.reopensAt);
     assert.ok(reset > Date.now() && reset <= Date.now() + 86_400_000);
     assert.equal(reset % 86_400_000, 0);
