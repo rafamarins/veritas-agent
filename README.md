@@ -116,7 +116,18 @@ npm run eval
 
 With the voice assets prepared, run `npm run test:voice -- --kokoro` to check playback of two sentences and `node test/transcribe.browser.mjs` to dictate a fictional question. Add `--webkit` to either command to check WebKit.
 
-Set `VERITAS_BASE_URL=http://127.0.0.1:8787/outros/home-veritas/ask/` in the environment to run the journeys and evals against the integrated local guide. The build compiles both Cloudflare bundles locally. The browser journeys and three Promptfoo samples need the running app with a local chat model. The samples cover a cited answer, a viewing follow-up and a request outside the agent's role. Eval setup installs a separate locked Promptfoo toolchain and skips optional peer dependencies. The eval command disables sharing, telemetry, caching and saved reports.
+Set `VERITAS_BASE_URL=http://127.0.0.1:8787/outros/home-veritas/ask/` in the environment to run the journeys and evals against the integrated local guide. The build compiles both Cloudflare bundles locally. The browser journeys and Promptfoo evals need a running local preview with a working chat model.
+
+The [eval dataset](evals/cases.json) contains fictional buyer questions, conversation history where needed, and the expected behaviour for each reply. It covers finance, auctions, settlement, document comparisons, Portuguese questions and personal recall. Negative cases cover requests outside the buying guide, unsupported personal claims and actions the chat cannot take.
+
+Run `npm run eval:setup` once, then `npm run eval` against the same local preview as the journeys. Each case sends only the question and history through the streaming chat API. The [grader](evals/grade.mjs) checks the reply mode, required concepts, known wrong claims and the specified evidence. Publisher quotations are checked against the local index. Lookup links and buyer messages are checked separately. The wording checks are heuristics, so inspect the reply and citations when investigating failures. Source-only fallbacks fail the behavioural cases. The default command disables sharing, telemetry, caching and saved reports.
+
+To inspect individual replies, run this from the repository root after generating the index. The report stays in the ignored `test-results/` directory.
+
+```sh
+mkdir -p test-results
+npm --prefix evals run evaluate -- --output ../test-results/buyer-evals.json
+```
 
 | File | What to look for |
 | --- | --- |
@@ -126,7 +137,7 @@ Set `VERITAS_BASE_URL=http://127.0.0.1:8787/outros/home-veritas/ask/` in the env
 | [Browser chat](pages/public/app.js) and [device history](pages/public/history.js) | Saved chats, migration from the original history, follow-ups and votes |
 | [HTTP handler](src/http.js) and [shared storage](src/quality-store.js) | Input limits, receipts, votes and the daily budget |
 | [Voice controls](pages/public/voice.js) | Editable dictation and on-device playback |
-| [Daily review](src/review.js) and [sample evals](evals/promptfooconfig.yaml) | Jev decisions and reproducible checks |
+| [Daily review](src/review.js) and [buyer eval cases](evals/cases.json) | Jev decisions and reproducible checks |
 | [Worker configuration](worker/wrangler.jsonc) and [Pages configuration](pages/wrangler.jsonc) | Llama, Durable Objects, rate limiting, cron and service binding |
 
 [Contributor instructions](AGENTS.md) · [Verification skill](.agents/skills/verify-veritas/SKILL.md)
