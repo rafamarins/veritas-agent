@@ -66,3 +66,18 @@ test('a cached reply only prioritises its topic for review when voted down', asy
   const voted = await store.beginReview(tomorrow);
   assert.equal(voted.topics.some((item) => item.topic === topic), true);
 });
+
+test('daily cache counters accumulate concurrent events and expire with other aggregates', async () => {
+  const days = ['2025-12-31', '2026-01-01', '2026-01-31'];
+  await Promise.all([
+    store.countCacheEvent(days[0], 'miss'),
+    store.countCacheEvent(days[1], 'hit'),
+    store.countCacheEvent(days[2], 'model_call'),
+    ...Array.from({ length: 10 }, () => store.countCacheEvent(days[2], 'bypass')),
+  ]);
+  await store.pruneExpired(days[2]);
+  assert.deepEqual(await sql.exec('SELECT * FROM cache_metrics ORDER BY day'), [
+    { day: days[1], hits: 1, misses: 0, bypasses: 0, model_calls: 0 },
+    { day: days[2], hits: 0, misses: 0, bypasses: 10, model_calls: 1 },
+  ]);
+});

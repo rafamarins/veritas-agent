@@ -27,10 +27,12 @@ export async function answerPublicIntent(env, store, intent, style = 'standard',
   }
   options.signal.throwIfAborted();
   if (reusable(cached, intent)) {
+    options.onMetric?.('hit');
     await options.onText?.(cached.answer);
     return { ...cached, cacheStatus: 'hit' };
   }
 
+  options.onMetric?.('miss');
   // Only the public guide's own question can populate the shared cache.
   const context = contextFor([], intent.question);
   const reply = await ask(env, context, style, options);

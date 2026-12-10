@@ -92,6 +92,49 @@ The [matcher](src/cache-intents.js) recognises eight general guide topics. It ac
 
 Entries expire after 24 hours. Each topic, language and answer style has its own entry. A new Worker deployment starts cold, including deployments that change prompts or source passages. Simultaneous requests can each generate an answer before the first write completes. The edge rate limit and shared daily request limit still apply to hits. The completed API reply reports `cacheStatus` as `hit`, `miss` or `bypass`. A miss means lookup was attempted, even if the generated reply was ineligible for storage. Send `"cache": "bypass"` to request a fresh answer. The daily review also generates fresh answers. [Cloudflare version metadata](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/)
 
+## Cache metrics in production
+
+```mermaid
+flowchart TD
+    Guide[Home Veritas guide or standalone chat] --> Worker{Worker checks the admitted question}
+    Worker -->|Eligible public question| Cache
+    Worker -->|Bypass| Fresh{Does this question need the model?}
+    subgraph Store[VeritasQuality · shared SQLite]
+        Cache[(Public answer cache)]
+        Metrics[(Daily cache metrics)]
+    end
+    Cache -->|Hit| Reply[Reply to buyer]
+    Cache -->|Miss| AI[Workers AI]
+    Fresh -->|Yes| AI
+    Fresh -->|Scope or no evidence| Reply
+    AI --> Reply
+    AI -.->|Store eligible cited answer after a miss| Cache
+    Worker -.->|Bypasses| Metrics
+    Cache -.->|Hits and misses| Metrics
+    AI -.->|Call attempts| Metrics
+```
+
+Open **Durable Objects** in the Cloudflare dashboard, select the `veritas-agent` Worker’s `VeritasQuality` namespace, then open **Data Studio** and enter the object name `veritas`. The `cache_metrics` table has one row per active UTC day from rollout, containing the date and four counters. The daily cleanup removes rows older than 30 days. Access requires at least Editor permissions on the Worker. [Cloudflare Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/)
+
+Each admitted chat that reaches a cache decision counts once as a hit, miss or bypass. A hit saves one model call. `model_calls` counts attempts sent to the chat model, including failed attempts. For example, an out-of-scope action answered directly adds one bypass and zero model calls. Feedback, rejected requests and scheduled Jev reviews are outside these counters. The Worker writes counters in the background. A failed write logs a warning and can leave the totals incomplete.
+
+The counters use the existing SQLite object and add zero AI calls. At the 200-chat daily cap, Veritas issues at most 400 counter updates per day of admitted chats (one routing decision and at most one model attempt per chat). Each update is one Durable Object request. Workers Free includes 100,000 Durable Object requests per day across the account. Data Studio queries also use that allowance. On Workers Free, exhausting a limit causes operations to fail until reset. Keep the account on Workers Free for that billing protection. [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+
+In the **Query** tab, run this for the last seven UTC dates, including today. The percentage is the share of otherwise-needed model calls served from cache. It is undefined (`NULL`) when there were no model calls or cache hits.
+
+```sql
+SELECT
+  COALESCE(SUM(hits), 0) AS hits,
+  COALESCE(SUM(misses), 0) AS misses,
+  COALESCE(SUM(bypasses), 0) AS bypasses,
+  COALESCE(SUM(model_calls), 0) AS model_calls_attempted,
+  COALESCE(SUM(hits), 0) AS model_calls_saved,
+  ROUND(100.0 * SUM(hits) / NULLIF(SUM(model_calls) + SUM(hits), 0), 1)
+    AS percent_of_model_calls_saved
+FROM cache_metrics
+WHERE day BETWEEN date('now', '-6 days') AND date('now');
+```
+
 ## Daily review with Jev
 
 At 04:17 UTC the production Worker deletes receipts, budget counters and review records older than 30 days. Jev is disabled by default in production and local development. If explicitly enabled locally, it reviews up to two public guide questions per run. It starts with topics that received thumbs down or produced source-only answers in the past week. A rotating guide question keeps the review active on quiet days. Each vote can be changed or removed for 30 days.

@@ -143,7 +143,7 @@ function scopeFor(question) {
   };
 }
 
-export async function handleRequest(request, env) {
+export async function handleRequest(request, env, ctx) {
   const url = new URL(request.url);
   const feedback = url.pathname === '/api/feedback';
   if (!feedback && url.pathname !== '/api/chat')
@@ -195,15 +195,24 @@ export async function handleRequest(request, env) {
       const { message, availability } = dailyChatPause();
       return json({ error: message, availability }, 429);
     }
-    async function complete(options) {
-      options.signal.throwIfAborted();
+    const day = new Date().toISOString().slice(0, 10);
+    function onMetric(event) {
+      ctx?.waitUntil(store.countCacheEvent(day, event).catch(() => {
+        console.warn('Cache metric could not be recorded', event);
+      }));
+    }
+
+    async function complete({ signal, onText }) {
+      signal.throwIfAborted();
+      const options = { signal, onText, onMetric };
       let reply;
       if (intent) {
         reply = await answerPublicIntent(env, store, intent, style, options);
       } else {
+        onMetric('bypass');
         reply = { ...(scope ?? await ask(env, context, style, options)), cacheStatus: 'bypass' };
       }
-      options.signal.throwIfAborted();
+      signal.throwIfAborted();
       const receipt = await store.record(topic, reply.cacheStatus === 'hit' ? 'cached' : reply.mode);
       return { ...reply, receipt };
     }
