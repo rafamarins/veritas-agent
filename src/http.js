@@ -1,4 +1,6 @@
 import { ask } from './assistant.js';
+import { answerPublicIntent } from './answer-cache.js';
+import { matchCacheIntent } from './cache-intents.js';
 import { dailyChatPause } from './chat-availability.js';
 import { contextFor } from './retrieval.js';
 
@@ -184,20 +186,25 @@ export async function handleRequest(request, env) {
     if (!question || question.length > 2000)
       return problem('Enter a question of up to 2,000 characters.', 400);
     const history = historyFrom(input.history);
-    const context = contextFor(history, question);
-    const { allowed, style } = await store.reserve(context.topic);
+    const scope = scopeFor(question);
+    const intent = !scope && input.cache !== 'bypass' ? matchCacheIntent(question, history) : null;
+    const context = scope || intent ? null : contextFor(history, question);
+    const topic = intent?.topic ?? context?.topic ?? null;
+    const { allowed, style } = await store.reserve(topic);
     if (!allowed) {
       const { message, availability } = dailyChatPause();
       return json({ error: message, availability }, 429);
     }
     async function complete(options) {
       options.signal.throwIfAborted();
-      const reply = scopeFor(question) ?? await ask(env, context, style, options);
+      let reply;
+      if (intent) {
+        reply = await answerPublicIntent(env, store, intent, style, options);
+      } else {
+        reply = { ...(scope ?? await ask(env, context, style, options)), cacheStatus: 'bypass' };
+      }
       options.signal.throwIfAborted();
-      const receipt = await store.record(
-        reply.mode === 'scope' ? null : context.topic,
-        reply.mode,
-      );
+      const receipt = await store.record(topic, reply.cacheStatus === 'hit' ? 'cached' : reply.mode);
       return { ...reply, receipt };
     }
     if (request.headers.get('accept')?.includes('application/x-ndjson'))

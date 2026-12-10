@@ -1,15 +1,47 @@
 import { DurableObject } from 'cloudflare:workers';
 import { reviewQuestions } from './retrieval.js';
+import references from '../sources/references.json' with { type: 'json' };
+import snapshot from './guide/reference-index.json' with { type: 'json' };
 
 const utcDay = () => new Date().toISOString().slice(0, 10);
 const maxChatRequests = 200;
+const cacheLifetimeMs = 24 * 60 * 60 * 1000;
 const reviewSeeds = ['inspect-1', 'budget-2', 'deposit-1', 'decide-6'];
+
+// Reconstruct only public citation fields from this deployment's source index.
+function publicCitation(citation) {
+  if (citation?.kind !== 'reference') return null;
+  const ref = references.find((r) => r.id === citation.sourceId);
+  const record = snapshot.records.find((r) => r.id === citation.sourceId);
+  if (!ref || !record || ref.url !== citation.url || record.url !== citation.url ||
+      ref.publisher !== citation.publisher || ref.title !== citation.title) return null;
+
+  const additional = citation.additionalQuotes ?? [];
+  if (!Array.isArray(additional)) return null;
+  const quotes = [];
+  for (const passage of [citation, ...additional]) {
+    if (typeof passage?.quote !== 'string' || !passage.quote.trim()) return null;
+    const { quote, section, shortened } = passage;
+    const verified = record.passages.some((p) =>
+      (p.checkedOn ?? record.checkedOn) === citation.checkedOn &&
+      p.heading === section && p.text.includes(quote),
+    );
+    if (!verified) return null;
+    quotes.push({ quote, section, shortened: shortened === true });
+  }
+  return {
+    sourceId: ref.id, kind: 'reference', title: ref.title, publisher: ref.publisher,
+    url: ref.url, checkedOn: citation.checkedOn, ...quotes[0],
+    ...(quotes.length > 1 && { additionalQuotes: quotes.slice(1) }),
+  };
+}
 
 export class VeritasQuality extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS answer_cache (key TEXT PRIMARY KEY, revision TEXT NOT NULL, expires_at INTEGER NOT NULL, reply TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS budget (day TEXT PRIMARY KEY, used INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS replies (id TEXT PRIMARY KEY, day TEXT NOT NULL, topic TEXT, mode TEXT NOT NULL, vote INTEGER NOT NULL DEFAULT 0);
       CREATE INDEX IF NOT EXISTS replies_day_topic ON replies(day,topic);
@@ -34,6 +66,26 @@ export class VeritasQuality extends DurableObject {
         )
         .toArray().length > 0;
     return { allowed, style: this.style(topic ?? '') };
+  }
+  readCachedAnswer(key, revision) {
+    const row = this.sql.exec(
+      'SELECT reply FROM answer_cache WHERE key=? AND revision=? AND expires_at>?',
+      key, revision, Date.now(),
+    ).toArray()[0];
+    return row ? JSON.parse(row.reply) : null;
+  }
+  writeCachedAnswer(key, revision, reply) {
+    if (reply?.mode !== 'assistant' || typeof reply.answer !== 'string' || !reply.answer.trim() ||
+        !Array.isArray(reply.citations) || !reply.citations.length || reply.citations.length > 3) return false;
+    const citations = reply.citations.map(publicCitation);
+    if (citations.includes(null)) return false;
+    this.sql.exec(
+      `INSERT INTO answer_cache (key,revision,expires_at,reply) VALUES(?,?,?,?)
+       ON CONFLICT(key) DO UPDATE SET revision=excluded.revision, expires_at=excluded.expires_at, reply=excluded.reply`,
+      key, revision, Date.now() + cacheLifetimeMs,
+      JSON.stringify({ answer: reply.answer, citations, mode: 'assistant' }),
+    );
+    return true;
   }
   record(topic, mode) {
     const id = crypto.randomUUID();
@@ -60,6 +112,7 @@ export class VeritasQuality extends DurableObject {
     );
   }
   pruneExpired(day) {
+    this.sql.exec('DELETE FROM answer_cache WHERE expires_at<=?', Date.now());
     for (const table of ['replies', 'budget', 'reviews'])
       this.sql.exec(
         'DELETE FROM ' + table + " WHERE day < date(?, '-30 days')",
@@ -83,7 +136,7 @@ export class VeritasQuality extends DurableObject {
     const rows = this.sql
       .exec(
         `
-      SELECT topic, SUM(CASE WHEN vote=-1 THEN 2 ELSE 0 END + CASE WHEN mode!='assistant' THEN 1 ELSE 0 END) AS trouble
+      SELECT topic, SUM(CASE WHEN vote=-1 THEN 2 ELSE 0 END + CASE WHEN mode NOT IN ('assistant','cached') THEN 1 ELSE 0 END) AS trouble
       FROM replies WHERE topic IS NOT NULL AND day BETWEEN date(?, '-7 days') AND ? GROUP BY topic
       HAVING trouble > 0 ORDER BY trouble DESC, topic LIMIT 2`,
         day,

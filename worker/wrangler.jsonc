@@ -3,6 +3,9 @@
   "name": "veritas-agent",
   "main": "../src/worker.js",
   "compatibility_date": "2026-11-18",
+  "version_metadata": {
+    "binding": "CF_VERSION_METADATA"
+  },
   "ai": {
     "binding": "AI"
   },
