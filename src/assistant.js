@@ -275,6 +275,9 @@ export async function ask(
         (context.followUpGuide
           ? '\nCite the Home Veritas passage when using its practical advice. Attribute each recommendation only to the passage that gives it. Select both the guide and the publisher if you use both.'
           : '') +
+        (context.followUpGuide && !onText
+          ? '\nUse the earlier comparison only to identify what the buyer means. Put source keys only in the sources array. Omit a references section from the answer.'
+          : '') +
         (language ? '\nWrite the entire answer in ' + language + '.' : '') +
         (style === 'source-first'
           ? '\nStart with what the cited passage establishes. Name one practical next step and leave gaps open.'
