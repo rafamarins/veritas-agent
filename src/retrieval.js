@@ -1,6 +1,7 @@
 import answers from './guide/answers.json' with { type: 'json' };
 import cards from './guide/cards.json' with { type: 'json' };
 import catalog from '../sources/references.json' with { type: 'json' };
+import reviewedPassages from '../sources/reviewed-passages.json' with { type: 'json' };
 import snapshot from './guide/reference-index.json' with { type: 'json' };
 
 const lookupTopics = [
@@ -133,12 +134,42 @@ const official = snapshot.records.flatMap((r) => {
     publisher: ref.publisher,
     url: ref.url,
     kind: 'reference',
-    checkedOn: r.checkedOn,
+    checkedOn: p.checkedOn ?? r.checkedOn,
     section: p.heading,
     text: p.text,
     keywords: ref.publisher + ' ' + p.heading,
   }));
 });
+
+// Pin the publisher evidence for a comparison from the LIM quick answer. The
+// buyer can refer to either check without repeating the names in the next turn.
+const inspectionGuide = guide.find((doc) => doc.id === 'inspect-1');
+const inspectionEvidence = ['ref-31', 'ref-39'].flatMap((id) =>
+  reviewedPassages[id].map(({ text, quote }) => {
+    const passage = official.find((doc) =>
+      doc.sourceId === id && doc.text.includes(text),
+    );
+    if (!passage) throw Error('Missing reviewed inspection evidence: ' + id);
+    return { ...passage, text, quote };
+  }),
+);
+
+// A comparison already covers these subjects. Look for additional named topics
+// in the buyer's follow-up without matching the same roof or council terms again.
+const inspectionTerms = terms([inspectionGuide.title, inspectionGuide.text,
+  ...inspectionEvidence.map((doc) => doc.text)].join(' '));
+const referenceByUrl = new Map(catalog.map((ref) => [ref.url, ref]));
+const guideTopics = new Map(guide.map((doc) => {
+  const names = terms(doc.title);
+  const topics = new Set();
+  for (const url of doc.links) {
+    const ref = referenceByUrl.get(url);
+    if (!ref) continue;
+    for (const t of terms(ref.title)) topics.add(t);
+    for (const t of terms(ref.excerpt ?? '').intersection(names)) topics.add(t);
+  }
+  return [doc.id, topics];
+}));
 
 // Document frequency downweights words shared by most of the guide, such as "bank" or "buy".
 function searchIndex(documents) {
@@ -172,10 +203,23 @@ function searchIndex(documents) {
       return { doc, score };
     });
 }
+// Keep the reviewed auction rule available when passages about conditional
+// pre-approval or bidding mechanics score higher on overlapping terms.
+const auctionFinance = ['ref-32', 'ref-36'].map((id) =>
+  official.find((doc) => doc.sourceId === id && doc.text === refs.get(id).excerpt),
+);
+const auctionTerms = new Set(['auction', 'auctions']);
+const financeTerms = new Set(['finance', 'finances', 'financing', 'funding', 'bank', 'lender', 'loan', 'mortgage', 'approval']);
 const rankGuides = searchIndex(guide);
 const rankReferences = searchIndex(official);
 const recentIntent =
   /\b(it|that|those|this|same|they|then|instead|still|mentioned|did i|did we|isso|essa|esse|disso|ellos|esto|eso)\b|那|这个/iu;
+const comparisonIntent =
+  /\b(?:you (?:just )?compared|(?:the|those|these) two (?:checks|reports|documents)|the (?:other|first|second) (?:check|one|report|document)|both of (?:them|those))\b/iu;
+const inspectionSubject =
+  /\b(?:roof|inspection|inspector|lim|title|property file|ownership|plans)\b/iu;
+const competingTopic =
+  /\b(?:mortgages?|lenders?|brokers?|fixed (?:or|and|versus|vs\.?|to) floating|interest rates?|insurance|insurers?|insurability|insurable|kiwisaver|deposits?|easements?|covenants?|flood(?:ing|s)?|natural hazards?)\b/iu;
 const recallIntent =
   /\b(did i (?:say|tell|mention)|did we (?:discuss|say)|i mentioned|remind me|qual (?:rua|endereco)|que te dije)\b/iu;
 const byScore = (a, b) => b.score - a.score;
@@ -199,10 +243,25 @@ function quotation(text, query) {
 export function contextFor(messages, question) {
   const last = messages.at(-1);
   const query = terms(question);
-  const contextual = last && (recentIntent.test(question) || query.size < 3);
+  const comparison = comparisonIntent.test(question);
+  const fromInspectionPill = last?.question === inspectionGuide.title &&
+    last.citations.some((source) => source.sourceId === inspectionGuide.id);
+  // A named topic can override an ambiguous reference such as “the two reports”.
+  const changedTopic = fromInspectionPill && competingTopic.test(question);
+  const contextual = last && !changedTopic &&
+    (comparison || recentIntent.test(question) || query.size < 3);
+  const inspectionFollowUp = fromInspectionPill && contextual &&
+    (inspectionSubject.test(question) ||
+      /\byou (?:just )?compared\b/iu.test(question) ||
+      (comparison && query.size <= 3));
   const related = contextual ? terms(last.question) : new Set();
+  // In a document comparison “cover” means describe, not insurance.
+  const newTerms = inspectionFollowUp
+    ? terms(question.replace(/\b(reports?|checks?|documents?|one) cover\b/giu, '$1')).difference(inspectionTerms)
+    : null;
   const topGuides = rankGuides(query, related)
-    .filter((r) => r.score > 0)
+    .filter(({ doc, score }) => score > 0 &&
+      (!newTerms || !newTerms.isDisjointFrom(guideTopics.get(doc.id))))
     .sort(byScore)
     .slice(0, 4);
   const linked = new Set(topGuides.slice(0, 3).flatMap((r) => r.doc.links));
@@ -218,16 +277,33 @@ export function contextFor(messages, question) {
     if (linked.has(row.doc.url)) row.score += 3;
     if (previousIds.has(row.doc.sourceId)) row.score += 5;
   }
-  const picked = [],
-    perPage = new Map();
+  const picked = [];
+  const perPage = new Map();
+  if (!inspectionFollowUp && !query.isDisjointFrom(auctionTerms) && !query.isDisjointFrom(financeTerms)) {
+    for (const passage of auctionFinance) {
+      picked.push(passage);
+      linked.add(passage.url);
+      perPage.set(passage.url, 1);
+    }
+  }
+  // Keep space for current-topic evidence independently of the six short
+  // comparison passages. Show it first, including in the source-only fallback.
+  const rankLimit = inspectionFollowUp ? 3 : 7;
   for (const { doc, score } of ranked.sort(byScore)) {
-    if (score <= 0 || picked.length === 7) break;
+    if (score <= 0 || picked.length >= rankLimit) break;
+    if (inspectionFollowUp && (!linked.has(doc.url) || inspectionEvidence.some((s) => s.id === doc.id))) continue;
     const count = perPage.get(doc.url) ?? 0;
-    if (count >= 2) continue;
+    if (count >= 2 || picked.includes(doc)) continue;
     picked.push(doc);
     perPage.set(doc.url, count + 1);
   }
-  picked.push(...topGuides.slice(0, 3).map((r) => r.doc));
+  if (inspectionFollowUp) {
+    picked.push(...inspectionEvidence);
+    for (const source of inspectionEvidence) linked.add(source.url);
+  }
+  const guides = topGuides.slice(0, 3).map((r) => r.doc);
+  if (inspectionFollowUp && !guides.includes(inspectionGuide)) guides.push(inspectionGuide);
+  picked.push(...guides);
   for (const [id, match, description] of lookupTopics) {
     if (match.test(question)) {
       const ref = refs.get(id);
@@ -265,14 +341,17 @@ export function contextFor(messages, question) {
   const focus = new Set([...query, ...related]);
   return {
     question,
-    topic: topGuides.find(({ doc }) => reviewQuestions.has(doc.id))?.doc.id,
+    topic: topGuides.find(({ doc }) => reviewQuestions.has(doc.id))?.doc.id ??
+      (inspectionFollowUp ? inspectionGuide.id : undefined),
     linkedUrls: [...linked],
     previous: history.map(({ question, answer }) => ({ question, answer })),
     sources: picked.map((doc, i) => {
       const { quote, shortened } =
         doc.kind === 'lookup'
           ? { quote: '', shortened: false }
-          : quotation(doc.text, focus);
+          : doc.quote
+            ? { quote: doc.quote, shortened: false }
+            : quotation(doc.text, focus);
       return {
         key: 'S' + (i + 1),
         sourceId: doc.sourceId,
