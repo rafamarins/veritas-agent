@@ -22,11 +22,15 @@ export default function grade(output, { test }) {
   }
 
   const publishers = Object.keys(reply.publisherQuotes);
+  for (const id of expected.excludeReferences ?? []) {
+    if (publishers.includes(id)) failures.push('unrelated publisher citation: ' + id);
+  }
   if (expected.publisherAny && !expected.publisherAny.some((id) => publishers.includes(id))) {
     failures.push('expected a publisher citation from ' + expected.publisherAny.join(', '));
   }
   for (const [id, pattern] of Object.entries(expected.passages ?? {})) {
-    if (!reply.publisherQuotes[id]?.some((quote) => new RegExp(pattern, 'iu').test(quote))) {
+    const quotes = reply.publisherQuotes[id] ?? reply.guideQuotes?.[id] ?? [];
+    if (!quotes.some((quote) => new RegExp(pattern, 'iu').test(quote))) {
       failures.push('missing supporting passage from ' + id);
     }
   }

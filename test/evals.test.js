@@ -62,6 +62,19 @@ test('an unrelated or invented second passage cannot support a comparison', () =
   assert.equal(score(description, answer, [roof, grouped]).pass, false);
 });
 
+test('asbestos guidance rejects an unrelated permit citation even alongside Health NZ', () => {
+  const description = 'An asbestos follow-up uses hazard evidence after a LIM comparison';
+  const answer = 'Leave suspect material undisturbed and ask for a qualified assessment.';
+  const health = reference('ref-17');
+  const guide = { kind: 'guide', sourceId: 'living-5', publisher: 'Home Veritas',
+    url: 'https://rafael.co.nz/outros/home-veritas/',
+    quote: 'Get appropriate assessment and advice from qualified professionals.' };
+  assert.equal(score(description, answer, [health, guide]).pass, true);
+  assert.equal(score(description, answer, [health]).pass, false);
+  assert.equal(score(description, answer, [health, guide, reference('ref-10')]).pass, false);
+  assert.equal(score(description, answer + ' MBIE recommends this.', [health, guide]).pass, false);
+});
+
 test('the grader distinguishes insufficiency, inference failure and fabricated evidence', () => {
   const description = "A buyer cannot infer an insurer's decision from a viewing";
   const good = 'I cannot confirm your insurer has approved cover. Check with your insurer.';

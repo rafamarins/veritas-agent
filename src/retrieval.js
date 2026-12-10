@@ -159,16 +159,16 @@ const inspectionEvidence = ['ref-31', 'ref-39'].flatMap((id) =>
 const inspectionTerms = terms([inspectionGuide.title, inspectionGuide.text,
   ...inspectionEvidence.map((doc) => doc.text)].join(' '));
 const referenceByUrl = new Map(catalog.map((ref) => [ref.url, ref]));
-const guideTopics = new Map(guide.map((doc) => {
+const titleStopWords = new Set(['if', 'you', 'your']);
+const guideReferences = new Map(guide.map((doc) => {
   const names = terms(doc.title);
-  const topics = new Set();
-  for (const url of doc.links) {
+  const links = doc.links.map((url) => {
     const ref = referenceByUrl.get(url);
-    if (!ref) continue;
-    for (const t of terms(ref.title)) topics.add(t);
-    for (const t of terms(ref.excerpt ?? '').intersection(names)) topics.add(t);
-  }
-  return [doc.id, topics];
+    const title = terms(ref?.title ?? '').difference(titleStopWords);
+    const topics = title.union(terms(ref?.excerpt ?? '').intersection(names).difference(titleStopWords));
+    return { url, topics, title };
+  });
+  return [doc.id, links];
 }));
 
 // Document frequency downweights words shared by most of the guide, such as "bank" or "buy".
@@ -223,8 +223,14 @@ const competingTopic =
 const recallIntent =
   /\b(did i (?:say|tell|mention)|did we (?:discuss|say)|i mentioned|remind me|qual (?:rua|endereco)|que te dije)\b/iu;
 const byScore = (a, b) => b.score - a.score;
-function quotation(text, query) {
+function excerpt(text) {
+  const quote = text.split(/\s+/u).slice(0, 25).join(' ');
+  return { quote, shortened: quote.length < text.length };
+}
+
+function quotation(text, query, useOpening = false) {
   const sentences = text.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/gu) ?? [text];
+  if (useOpening) return excerpt(sentences.slice(0, 2).join('').trim());
   const ranked = sentences
     .map((s) => {
       const tokens = terms(s);
@@ -236,8 +242,7 @@ function quotation(text, query) {
     .filter((s) => s.text.length > 14)
     .sort(byScore);
   const sentence = ranked[0]?.text ?? text;
-  const quote = sentence.split(/\s+/u).slice(0, 25).join(' ');
-  return { quote, shortened: quote.length < sentence.length };
+  return excerpt(sentence);
 }
 
 export function contextFor(messages, question) {
@@ -259,12 +264,25 @@ export function contextFor(messages, question) {
   const newTerms = inspectionFollowUp
     ? terms(question.replace(/\b(reports?|checks?|documents?|one) cover\b/giu, '$1')).difference(inspectionTerms)
     : null;
+  // A card may link to several publishers. A match on its asbestos reference
+  // does not make the same card’s council permit references relevant.
   const topGuides = rankGuides(query, related)
-    .filter(({ doc, score }) => score > 0 &&
-      (!newTerms || !newTerms.isDisjointFrom(guideTopics.get(doc.id))))
+    .filter(({ score }) => score > 0)
     .sort(byScore)
+    .map(({ doc }) => ({
+      doc,
+      urls: newTerms
+        ? guideReferences.get(doc.id)
+            .filter(({ topics, title }) =>
+              !newTerms.isDisjointFrom(topics) || (title.size && title.isSubsetOf(query)))
+            .map(({ url }) => url)
+        : doc.links,
+    }))
+    .filter(({ urls }) => urls.length)
     .slice(0, 4);
-  const linked = new Set(topGuides.slice(0, 3).flatMap((r) => r.doc.links));
+  const topicGuide = topGuides.find(({ doc }) => reviewQuestions.has(doc.id))?.doc;
+  const followUpGuide = inspectionFollowUp ? topicGuide : undefined;
+  const linked = new Set(topGuides.slice(0, 3).flatMap(({ urls }) => urls));
   const previousIds = new Set(
     contextual ? last.citations.map((c) => c.sourceId) : [],
   );
@@ -341,8 +359,8 @@ export function contextFor(messages, question) {
   const focus = new Set([...query, ...related]);
   return {
     question,
-    topic: topGuides.find(({ doc }) => reviewQuestions.has(doc.id))?.doc.id ??
-      (inspectionFollowUp ? inspectionGuide.id : undefined),
+    topic: topicGuide?.id ?? (inspectionFollowUp ? inspectionGuide.id : undefined),
+    followUpGuide: followUpGuide && { id: followUpGuide.id, referenceUrl: followUpGuide.links[0] },
     linkedUrls: [...linked],
     previous: history.map(({ question, answer }) => ({ question, answer })),
     sources: picked.map((doc, i) => {
@@ -351,7 +369,7 @@ export function contextFor(messages, question) {
           ? { quote: '', shortened: false }
           : doc.quote
             ? { quote: doc.quote, shortened: false }
-            : quotation(doc.text, focus);
+            : quotation(doc.text, focus, doc === followUpGuide);
       return {
         key: 'S' + (i + 1),
         sourceId: doc.sourceId,

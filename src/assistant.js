@@ -119,10 +119,7 @@ function displaySources(answer, selected) {
   return text;
 }
 
-function finishAnswer(answer, selected) {
-  if (typeof answer === 'string') answer = unquoteBuyerQuestions(answer);
-  checkProse(answer, selected);
-  if (!selected.length) return insufficientEvidence;
+function citationsFor(selected) {
   const citations = [];
   for (const source of selected) {
     const existing = citations.find((c) => c.sourceId === source.sourceId && c.checkedOn === source.checkedOn);
@@ -137,7 +134,19 @@ function finishAnswer(answer, selected) {
       });
     }
   }
-  return { answer: displaySources(answer, selected).trim(), citations, mode: 'assistant' };
+  return citations;
+}
+
+function finishAnswer(answer, selected) {
+  if (typeof answer === 'string') answer = unquoteBuyerQuestions(answer);
+  checkProse(answer, selected);
+  if (!selected.length) return insufficientEvidence;
+  // On a new topic after a document comparison, show the guide advice beside
+  // its original publisher. They have separate authors and separate excerpts.
+  const companions = selected.map((s) => s.companion).filter((s) =>
+    s && !selected.some((explicit) => explicit.sourceId === s.sourceId));
+  const evidence = [...selected, ...companions];
+  return { answer: displaySources(answer, selected).trim(), citations: citationsFor(evidence), mode: 'assistant' };
 }
 
 export function readAnswer(raw, sources) {
@@ -211,18 +220,24 @@ export async function ask(
   const linkedPublisher = context.sources.some(
     (s) => s.kind === 'reference' && context.linkedUrls?.includes(s.url),
   );
+  const guide = context.sources.find((s) => s.kind === 'guide' && s.sourceId === context.followUpGuide?.id);
+  const publisher = guide && context.sources.find((s) =>
+    s.kind === 'reference' && s.url === context.followUpGuide.referenceUrl);
   const eligible = linkedPublisher
     ? context.sources.filter(
         (s) =>
           s.kind === 'lookup' ||
           s.kind === 'memory' ||
+          s === guide ||
           (s.kind === 'reference' && context.linkedUrls.includes(s.url)),
       )
     : context.sources;
-  const selectable = eligible.map((source, index) => ({
-    ...source,
-    key: 'S' + (index + 1),
-  }));
+  const selectable = eligible.map((source, index) => {
+    let companion;
+    if (publisher && source === guide) companion = publisher;
+    if (guide && source.kind === 'reference' && source.url === context.followUpGuide.referenceUrl) companion = guide;
+    return { ...source, key: 'S' + (index + 1), companion };
+  });
   const schema = {
     type: 'object',
     properties: {
@@ -257,6 +272,9 @@ export async function ask(
             selectable.map((s) => s.key).join(', ') +
             '. Select only from these keys. The previous turns and guideNotes provide context and cannot be cited by field name.'
           : systemPrompt) +
+        (context.followUpGuide
+          ? '\nCite the Home Veritas passage when using its practical advice. Attribute each recommendation only to the passage that gives it. Select both the guide and the publisher if you use both.'
+          : '') +
         (language ? '\nWrite the entire answer in ' + language + '.' : '') +
         (style === 'source-first'
           ? '\nStart with what the cited passage establishes. Name one practical next step and leave gaps open.'
@@ -266,7 +284,7 @@ export async function ask(
       role: 'user',
       content: JSON.stringify({
         previous: context.previous,
-        guideNotes: linkedPublisher
+        guideNotes: linkedPublisher && !publisher
           ? context.sources.filter((s) => s.kind === 'guide').map((s) => s.text)
           : [],
         sources: evidence,
@@ -348,7 +366,7 @@ export async function ask(
       answer: pause?.message ??
         'I couldn’t verify an AI answer this time. Here are the closest passages I found.',
       ...(pause && { availability: pause.availability }),
-      citations: context.sources
+      citations: publisher ? [citation(publisher), citation(guide)] : context.sources
         .filter(
           (s, i, all) =>
             all.findIndex((other) => other.sourceId === s.sourceId) === i,
