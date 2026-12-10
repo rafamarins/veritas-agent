@@ -135,6 +135,22 @@ FROM cache_metrics
 WHERE day BETWEEN date('now', '-6 days') AND date('now');
 ```
 
+## Weekly FAQ candidate review
+
+Once a week, run the following command from the repository root. It prints a single read-only SQLite query using the current guide and Quick Answers list. Paste the output into the **Query** tab in the same Cloudflare Data Studio object (`VeritasQuality`, object name `veritas`). On macOS, append `| pbcopy` to copy the query.
+
+```sh
+npm run --silent faq:query
+```
+
+The report covers today and the preceding 29 UTC dates. A topic qualifies when it has completed replies on at least **three distinct days**. It ranks by days first, then reply count, with topic ID breaking ties. Each row includes the public guide question, publisher URL, completed requests, active days, cache hits and downvotes. Topics already published as Quick Answers drop out automatically. An empty result means nothing qualified this week.
+
+The command excludes receipt IDs from local `test-results/*-live-verification.json` files before counting. For additional known test traffic, append `-- path/to/receipts.json` to the command. Each file can contain an array of receipt UUIDs or reply objects with a `receipt` field. The first SQL comment shows how many distinct test receipts were excluded. These files are local to each checkout. Keep the generated SQL private because it contains the excluded test receipts. Older tests without a recorded receipt can still contribute to the totals.
+
+Review one candidate at a time. Open the publisher link and check that the guide’s cited answer applies to the general question. A downvote or property-specific condition deserves a closer look. The counts measure replies associated with a known guide topic; they cannot identify individual buyers or tell you their exact wording. To publish an approved entry, add its label and guide ID to `quickTopics`, run `node scripts/write-quick-answers.mjs`, and review both files in a PR. [Guide answers](src/guide/answers.json) · [Quick Answers list](src/chat-availability.js)
+
+The report runs on demand against the existing SQLite object. It adds no writes or model calls to chat. Each run uses a Data Studio request and SQL reads from the account’s existing allowance. [Cloudflare Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/)
+
 ## Daily review with Jev
 
 At 04:17 UTC the production Worker deletes receipts, budget counters and review records older than 30 days. Jev is disabled by default in production and local development. If explicitly enabled locally, it reviews up to two public guide questions per run. It starts with topics that received thumbs down or produced source-only answers in the past week. A rotating guide question keeps the review active on quiet days. Each vote can be changed or removed for 30 days.
