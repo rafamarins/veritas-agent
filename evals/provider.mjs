@@ -16,6 +16,7 @@ export function evidence(citations, history) {
   const result = {
     citationCount: citations.length,
     publisherQuotes: {},
+    guideQuotes: {},
     lookupSourceIds: [],
     memorySourceIds: [],
     invalidCitations: [],
@@ -52,6 +53,7 @@ export function evidence(citations, history) {
     const entry = guide.get(sourceId);
     if (kind === 'guide' && publisher === 'Home Veritas' &&
         entry?.url === url && supportedBy(entry?.text)) {
+      result.guideQuotes[sourceId] = [...(result.guideQuotes[sourceId] ?? []), ...quotes];
       continue;
     }
     result.invalidCitations.push(sourceId || kind || 'unknown');

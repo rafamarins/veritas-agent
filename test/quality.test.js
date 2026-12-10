@@ -51,7 +51,7 @@ test('the shared daily cap offers reviewed guide answers and the exact NZ reopen
   assert.equal(env.AI.run.mock.callCount(), 0);
   assert.equal(response.status, 429);
   const { error, availability } = await response.json();
-  assert.equal(error, 'Chat is unavailable until Saturday 21 November at 1 pm (New Zealand time).');
+  assert.match(error, /^Chat is unavailable until Saturday,? 21 November at 1 pm \(New Zealand time\)\.$/u);
   assert.equal(availability.reopensAt, '2026-11-21T00:00:00.000Z');
   const topics = availability.quickAnswers;
   assert.deepEqual(topics, quickTopics);

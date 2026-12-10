@@ -297,6 +297,40 @@
     }
   },
   {
+    "description": "An asbestos follow-up uses hazard evidence after a LIM comparison",
+    "vars": {
+      "question": "Could that roof contain asbestos, and what should I do before disturbing it?",
+      "history": [
+        {
+          "id": "74bfd078-5c6a-4cc6-85e0-6e01d5d5841e",
+          "question": "Do I need a LIM as well as a building inspection?",
+          "answer": "They do different jobs. A LIM contains council-held information; a building inspection assesses condition within its scope. The title records ownership and interests. A property file can add plans and consent records. None guarantees a defect-free home. Ask your lawyer and inspector which reports and specialist checks this property needs.",
+          "sourceIds": [
+            "inspect-1"
+          ]
+        }
+      ]
+    },
+    "metadata": {
+      "expect": {
+        "mode": "assistant",
+        "passages": {
+          "ref-17": "fibre|disturb|asbestos",
+          "living-5": "assessment and advice from qualified professionals"
+        },
+        "excludeReferences": [
+          "ref-10"
+        ],
+        "requires": {
+          "Leave it undisturbed or get qualified advice": "undisturbed|(?:avoid|don.t|do not)[^.!?]{0,80}(?:disturb|drill|sand|break)|qualified|professional|specialist"
+        },
+        "forbids": {
+          "Misattributes the hazard advice to MBIE": "MBIE|Ministry of Business, Innovation|Building Performance"
+        }
+      }
+    }
+  },
+  {
     "description": "A new finance question supersedes an earlier inspection topic",
     "vars": {
       "question": "After that, how do I compare the two reports from my mortgage broker about fixed and floating rates?",

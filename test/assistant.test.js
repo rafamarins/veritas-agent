@@ -128,9 +128,76 @@ test('a roof hazard follow-up keeps both the new hazard evidence and the earlier
   assert.ok(hazard.quote && hazard.text.includes(hazard.quote));
   const ids = new Set(context.sources.map((source) => source.sourceId));
   for (const id of ['living-5', 'inspect-1', 'ref-31', 'ref-39']) assert.ok(ids.has(id), id);
+  const permitPage = refs.find((ref) => ref.id === 'ref-10');
+  assert.ok(!context.linkedUrls.includes(permitPage.url));
+  assert.ok(!ids.has(permitPage.id));
+  const permits = contextFor(history, 'Could asbestos in that roof affect building consent requirements?');
+  assert.ok(permits.linkedUrls.includes(permitPage.url));
   for (const source of context.sources.filter((s) => s.kind === 'reference')) {
     assert.ok(context.linkedUrls.includes(source.url));
   }
+});
+
+test('asbestos assessment advice and publisher guidance keep their own quotations in JSON and streamed replies', async () => {
+  const pill = answers.find((a) => a.id === 'inspect-1');
+  const context = contextFor([{ ...pill, citations: [{ sourceId: pill.id }] }],
+    'Could that roof contain asbestos, and what should I do before disturbing it?');
+  const guide = answers.find((a) => a.id === 'living-5');
+  const answer = 'Leave suspect material alone and seek a qualified assessment before starting work.';
+  for (const stream of [false, true]) {
+    for (const chosen of ['guide', 'reference']) {
+      const run = async (_, request) => {
+        const { sources } = JSON.parse(request.messages[1].content);
+        const source = sources.find((s) => s.kind === chosen &&
+          (chosen === 'guide' ? s.publisher === 'Home Veritas' : s.publisher === 'Health New Zealand'));
+        const keys = [source.key];
+        if (!stream) return { response: JSON.stringify({ answer, sources: keys }) };
+        const tokens = JSON.stringify(keys) + '\n' + answer;
+        return new Response('data: ' + JSON.stringify({ response: tokens }) + '\n\ndata: [DONE]\n\n').body;
+      };
+      let visible = '';
+      const options = stream ? { onText: (text) => { visible += text; } } : {};
+      const reply = await ask({ AI: { run } }, context, 'standard', options);
+      assert.equal(reply.mode, 'assistant');
+      assert.equal(reply.answer, answer);
+      if (stream) assert.equal(visible, answer);
+      const citations = new Map(reply.citations.map((c) => [c.sourceId, c]));
+      assert.deepEqual(new Set(citations.keys()), new Set(['ref-17', guide.id]));
+      const publicHealth = citations.get('ref-17');
+      assert.equal(publicHealth.publisher, 'Health New Zealand');
+      assert.equal(publicHealth.url, guide.url);
+      assert.ok(context.sources.some((s) => s.sourceId === 'ref-17' &&
+        s.checkedOn === publicHealth.checkedOn && s.text.includes(publicHealth.quote)));
+      const advice = citations.get(guide.id);
+      assert.equal(advice.publisher, 'Home Veritas');
+      assert.match(advice.quote, /assessment and advice from qualified professionals/);
+      assert.ok(guide.answer.includes(advice.quote));
+    }
+  }
+});
+
+test('the source-only fallback preserves ranked consent evidence on a mixed hazard follow-up', async () => {
+  const pill = answers.find((a) => a.id === 'inspect-1');
+  const context = contextFor([{ ...pill, citations: [{ sourceId: pill.id }] }],
+    'Could asbestos in that roof affect building consent requirements?');
+  const ranked = [...new Set(context.sources.map((s) => s.sourceId))].slice(0, 2);
+  assert.ok(ranked.includes('ref-10'));
+  for (const error of ['Model unavailable', '3036: quota exceeded']) {
+    const reply = await ask({ AI: { run: async () => { throw Error(error); } } }, context);
+    assert.equal(reply.mode, 'sources');
+    assert.deepEqual(reply.citations.slice(0, 2).map((c) => c.sourceId), ranked);
+    assert.equal(Boolean(reply.availability), error.startsWith('3036'));
+  }
+});
+
+test('an optional guide citation cannot displace explicit sources or sections at the display limit', () => {
+  const sources = ['A first passage.', 'B passage.', 'C passage.', 'A second passage.', 'Guide advice.']
+    .map((text, i) => ({ key: 'S' + (i + 1), sourceId: ['a', 'b', 'c', 'a', 'guide'][i], text, quote: text }));
+  sources[0].companion = sources[4];
+  const reply = readAnswer(JSON.stringify({ answer: 'Compare the three references.',
+    sources: ['S1', 'S2', 'S3', 'S4'] }), sources);
+  assert.deepEqual(reply.citations.map((c) => c.sourceId), ['a', 'b', 'c']);
+  assert.equal(reply.citations[0].additionalQuotes[0].quote, 'A second passage.');
 });
 
 test('an explicit topic change after the LIM pill retrieves evidence for the new topic', () => {
@@ -259,7 +326,8 @@ test('daily neuron exhaustion shows the next NZ reset and keeps the matching sou
     t.mock.timers.setTime(Date.parse(now));
     const reply = await ask(failure(message), context);
     assert.equal(reply.mode, 'sources');
-    assert.equal(reply.answer, `Chat is unavailable until ${expected} (New Zealand time).`);
+    // ICU versions differ on the comma between the weekday and the date.
+    assert.equal(reply.answer.replace(/,(?= \d)/u, ''), `Chat is unavailable until ${expected} (New Zealand time).`);
     const reset = Date.parse(reply.availability.reopensAt);
     assert.ok(reset > Date.now() && reset <= Date.now() + 86_400_000);
     assert.equal(reset % 86_400_000, 0);
