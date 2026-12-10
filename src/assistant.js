@@ -208,7 +208,7 @@ export async function ask(
   env,
   context,
   style = 'standard',
-  { onText, signal } = {},
+  { onText, signal, onMetric } = {},
 ) {
   if (!context.sources.length)
     return {
@@ -308,6 +308,7 @@ export async function ask(
         endpoint.password
       )
         throw Error('Use a loopback model server');
+      onMetric?.('model_call');
       const response = await fetch(new URL('/api/chat', endpoint), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -331,6 +332,7 @@ export async function ask(
         );
       raw = (await response.json()).message.content;
     } else {
+      onMetric?.('model_call');
       const result = await env.AI.run(
         '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
         {

@@ -99,6 +99,14 @@ export async function openCacheRuntime({ ollamaModel } = {}) {
     const sql = await worker.getDurableObjectStorage('QUALITY', { name: 'veritas' });
     return {
       close, modelCalls,
+      async cacheMetrics() {
+        const [totals] = await sql.exec(`
+          SELECT SUM(hits) AS hits, SUM(misses) AS misses,
+                 SUM(bypasses) AS bypasses, SUM(model_calls) AS model_calls
+          FROM cache_metrics
+        `);
+        return totals;
+      },
       expire: () => sql.exec('UPDATE answer_cache SET expires_at=0'),
       setStyle: (topic, style) => sql.exec(
         'INSERT INTO policies(topic,style) VALUES(?,?) ON CONFLICT(topic) DO UPDATE SET style=excluded.style',

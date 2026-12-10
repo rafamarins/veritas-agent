@@ -33,10 +33,10 @@ function fixture() {
       return { response: JSON.stringify({ answer: settlementText, sources: [source.key] }) };
     } },
   };
-  const send = (question, extra = {}, stream = false) => handleRequest(new Request('https://veritas.example/api/chat', {
+  const send = (question, extra = {}, stream = false, ctx) => handleRequest(new Request('https://veritas.example/api/chat', {
     method: 'POST', headers: { 'content-type': 'application/json', accept: stream ? 'application/x-ndjson' : 'application/json' },
     body: JSON.stringify({ question, ...extra }),
-  }), env);
+  }), env, ctx);
   return { send, env, store, calls, entries, records, budget };
 }
 
@@ -122,4 +122,25 @@ test('a generated answer must cite the intended public reference before it can b
   assert.equal(reply.cacheStatus, 'miss');
   assert.ok(reply.citations.every((c) => c.url !== canonical.url));
   assert.equal(entries.size, 0);
+});
+
+test('Workers AI attempts count even when inference fails; rejected requests do not count', async () => {
+  const { send, env, budget, store } = fixture();
+  const writes = [], events = [];
+  const ctx = { waitUntil(write) { writes.push(write); } };
+  store.countCacheEvent = async (day, event) => {
+    events.push({ day, event });
+  };
+  let attempts = 0;
+  env.AI.run = async () => { attempts++; throw Error('temporarily unavailable'); };
+  const sendQuestion = () => send(canonical.question, {}, false, ctx);
+  const reply = await (await sendQuestion()).json();
+  assert.equal(reply.mode, 'sources');
+  budget.allowed = false;
+  assert.equal((await sendQuestion()).status, 429);
+  await Promise.all(writes);
+  assert.deepEqual(events.map(({ event }) => event), ['miss', 'model_call']);
+  assert.match(events[0].day, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(events[0].day, events[1].day);
+  assert.equal(attempts, 1);
 });

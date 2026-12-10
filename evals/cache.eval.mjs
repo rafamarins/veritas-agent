@@ -1,7 +1,8 @@
 // Run from the repository root. Every run starts with a new local Worker and database.
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { parseArgs } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import guides from '../src/guide/answers.json' with { type: 'json' };
 import cases from './cache-cases.json' with { type: 'json' };
 import { openCacheRuntime } from './cache-runtime.mjs';
@@ -53,6 +54,37 @@ for (const row of cases.filter((row) => !ollama || row.topic === settlement.id))
 }
 
 if (!ollama) {
+  test('production counters match cache decisions and observed model requests', async () => {
+    const row = cases.find((entry) => entry.topic === settlement.id);
+    const q = settlement.question;
+    const first = await check(row.first, 'miss', [q]);
+    assertReplay(await check(row.equivalent, 'hit', [], { stream: true }), first);
+    const detail = row.different[0];
+    await check(detail, 'bypass', [detail]);
+    const scope = await check('Please contact my lawyer to arrange settlement.', 'bypass', []);
+    assert.equal(scope.mode, 'scope');
+
+    await runtime.expire();
+    runtime.failNextInference();
+    const fallback = await check(q, 'miss', [q], { stream: true });
+    assert.equal(fallback.mode, 'sources');
+
+    // Run the same paraphrase with reuse disabled to measure the avoided call.
+    const before = runtime.modelCalls.length;
+    await check(row.equivalent, 'bypass', [row.equivalent], { cache: 'bypass' });
+    const callsSaved = runtime.modelCalls.length - before;
+    const expected = { hits: callsSaved, misses: 2, bypasses: 3, model_calls: runtime.modelCalls.length };
+
+    // The Worker can finish the response before its metric writes complete.
+    const deadline = Date.now() + 3000;
+    let totals = await runtime.cacheMetrics();
+    while (!isDeepStrictEqual(totals, expected) && Date.now() < deadline) {
+      await delay(25);
+      totals = await runtime.cacheMetrics();
+    }
+    assert.deepEqual(totals, expected);
+  });
+
   test('translated guide questions have independent entries', async () => {
     const english = await check(settlement.question, 'miss', [settlement.question]);
     for (const { question } of Object.values(settlement.translations)) {

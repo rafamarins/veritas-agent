@@ -3,9 +3,9 @@ import { runDailyMaintenance } from './review.js';
 export { VeritasQuality } from './quality-store.js';
 
 export default {
-  fetch(request, env) {
+  fetch(request, env, ctx) {
     if (new URL(request.url).pathname.startsWith('/api/'))
-      return handleRequest(request, env);
+      return handleRequest(request, env, ctx);
     return env.ASSETS.fetch(request);
   },
   async scheduled(controller, env) {

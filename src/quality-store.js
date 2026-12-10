@@ -42,6 +42,10 @@ export class VeritasQuality extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS answer_cache (key TEXT PRIMARY KEY, revision TEXT NOT NULL, expires_at INTEGER NOT NULL, reply TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS cache_metrics (
+        day TEXT PRIMARY KEY, hits INTEGER NOT NULL, misses INTEGER NOT NULL,
+        bypasses INTEGER NOT NULL, model_calls INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS budget (day TEXT PRIMARY KEY, used INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS replies (id TEXT PRIMARY KEY, day TEXT NOT NULL, topic TEXT, mode TEXT NOT NULL, vote INTEGER NOT NULL DEFAULT 0);
       CREATE INDEX IF NOT EXISTS replies_day_topic ON replies(day,topic);
@@ -66,6 +70,16 @@ export class VeritasQuality extends DurableObject {
         )
         .toArray().length > 0;
     return { allowed, style: this.style(topic ?? '') };
+  }
+  countCacheEvent(day, event) {
+    this.sql.exec(
+      `INSERT INTO cache_metrics (day,hits,misses,bypasses,model_calls)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(day) DO UPDATE SET hits=hits+excluded.hits, misses=misses+excluded.misses,
+         bypasses=bypasses+excluded.bypasses, model_calls=model_calls+excluded.model_calls`,
+      day, Number(event === 'hit'), Number(event === 'miss'),
+      Number(event === 'bypass'), Number(event === 'model_call'),
+    );
   }
   readCachedAnswer(key, revision) {
     const row = this.sql.exec(
@@ -113,7 +127,7 @@ export class VeritasQuality extends DurableObject {
   }
   pruneExpired(day) {
     this.sql.exec('DELETE FROM answer_cache WHERE expires_at<=?', Date.now());
-    for (const table of ['replies', 'budget', 'reviews'])
+    for (const table of ['replies', 'budget', 'reviews', 'cache_metrics'])
       this.sql.exec(
         'DELETE FROM ' + table + " WHERE day < date(?, '-30 days')",
         day,
