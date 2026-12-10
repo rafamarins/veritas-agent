@@ -154,6 +154,23 @@ const inspectionEvidence = ['ref-31', 'ref-39'].flatMap((id) =>
   }),
 );
 
+// A comparison already covers these subjects. Look for additional named topics
+// in the buyer's follow-up without matching the same roof or council terms again.
+const inspectionTerms = terms([inspectionGuide.title, inspectionGuide.text,
+  ...inspectionEvidence.map((doc) => doc.text)].join(' '));
+const referenceByUrl = new Map(catalog.map((ref) => [ref.url, ref]));
+const guideTopics = new Map(guide.map((doc) => {
+  const names = terms(doc.title);
+  const topics = new Set();
+  for (const url of doc.links) {
+    const ref = referenceByUrl.get(url);
+    if (!ref) continue;
+    for (const t of terms(ref.title)) topics.add(t);
+    for (const t of terms(ref.excerpt ?? '').intersection(names)) topics.add(t);
+  }
+  return [doc.id, topics];
+}));
+
 // Document frequency downweights words shared by most of the guide, such as "bank" or "buy".
 function searchIndex(documents) {
   const frequency = new Map();
@@ -238,8 +255,13 @@ export function contextFor(messages, question) {
       /\byou (?:just )?compared\b/iu.test(question) ||
       (comparison && query.size <= 3));
   const related = contextual ? terms(last.question) : new Set();
-  const topGuides = inspectionFollowUp ? [{ doc: inspectionGuide }] : rankGuides(query, related)
-    .filter((r) => r.score > 0)
+  // In a document comparison “cover” means describe, not insurance.
+  const newTerms = inspectionFollowUp
+    ? terms(question.replace(/\b(reports?|checks?|documents?|one) cover\b/giu, '$1')).difference(inspectionTerms)
+    : null;
+  const topGuides = rankGuides(query, related)
+    .filter(({ doc, score }) => score > 0 &&
+      (!newTerms || !newTerms.isDisjointFrom(guideTopics.get(doc.id))))
     .sort(byScore)
     .slice(0, 4);
   const linked = new Set(topGuides.slice(0, 3).flatMap((r) => r.doc.links));
@@ -250,12 +272,12 @@ export function contextFor(messages, question) {
   // The guide's translated questions connect non-English queries to English primary sources.
   for (const { doc } of topGuides.slice(0, 2))
     for (const t of terms(doc.title)) expanded.add(t);
-  const ranked = inspectionFollowUp ? [] : rankReferences(query, expanded);
+  const ranked = rankReferences(query, expanded);
   for (const row of ranked) {
     if (linked.has(row.doc.url)) row.score += 3;
     if (previousIds.has(row.doc.sourceId)) row.score += 5;
   }
-  const picked = inspectionFollowUp ? [...inspectionEvidence] : [];
+  const picked = [];
   const perPage = new Map();
   if (!inspectionFollowUp && !query.isDisjointFrom(auctionTerms) && !query.isDisjointFrom(financeTerms)) {
     for (const passage of auctionFinance) {
@@ -264,17 +286,24 @@ export function contextFor(messages, question) {
       perPage.set(passage.url, 1);
     }
   }
+  // Keep space for current-topic evidence independently of the six short
+  // comparison passages. Show it first, including in the source-only fallback.
+  const rankLimit = inspectionFollowUp ? 3 : 7;
   for (const { doc, score } of ranked.sort(byScore)) {
-    if (score <= 0 || picked.length === 7) break;
+    if (score <= 0 || picked.length >= rankLimit) break;
+    if (inspectionFollowUp && (!linked.has(doc.url) || inspectionEvidence.some((s) => s.id === doc.id))) continue;
     const count = perPage.get(doc.url) ?? 0;
     if (count >= 2 || picked.includes(doc)) continue;
     picked.push(doc);
     perPage.set(doc.url, count + 1);
   }
   if (inspectionFollowUp) {
+    picked.push(...inspectionEvidence);
     for (const source of inspectionEvidence) linked.add(source.url);
   }
-  picked.push(...topGuides.slice(0, 3).map((r) => r.doc));
+  const guides = topGuides.slice(0, 3).map((r) => r.doc);
+  if (inspectionFollowUp && !guides.includes(inspectionGuide)) guides.push(inspectionGuide);
+  picked.push(...guides);
   for (const [id, match, description] of lookupTopics) {
     if (match.test(question)) {
       const ref = refs.get(id);
@@ -312,7 +341,8 @@ export function contextFor(messages, question) {
   const focus = new Set([...query, ...related]);
   return {
     question,
-    topic: topGuides.find(({ doc }) => reviewQuestions.has(doc.id))?.doc.id,
+    topic: topGuides.find(({ doc }) => reviewQuestions.has(doc.id))?.doc.id ??
+      (inspectionFollowUp ? inspectionGuide.id : undefined),
     linkedUrls: [...linked],
     previous: history.map(({ question, answer }) => ({ question, answer })),
     sources: picked.map((doc, i) => {

@@ -117,6 +117,22 @@ test('the LIM pill grounds a comparison in the inspection and council records it
   assert.ok(next.sources.some((s) => s.kind === 'reference' && /mortgage|loan/i.test(s.text)));
 });
 
+test('a roof hazard follow-up keeps both the new hazard evidence and the earlier comparison', () => {
+  const pill = answers.find((answer) => answer.id === 'inspect-1');
+  const history = [{ ...pill, citations: [{ sourceId: pill.id }] }];
+  const context = contextFor(history, 'Could that roof contain asbestos, and what should I do before disturbing it?');
+  assert.equal(context.topic, 'living-5');
+  const hazard = context.sources.find((source) => source.kind === 'reference');
+  assert.equal(hazard.sourceId, 'ref-17');
+  assert.equal(hazard.publisher, 'Health New Zealand');
+  assert.ok(hazard.quote && hazard.text.includes(hazard.quote));
+  const ids = new Set(context.sources.map((source) => source.sourceId));
+  for (const id of ['living-5', 'inspect-1', 'ref-31', 'ref-39']) assert.ok(ids.has(id), id);
+  for (const source of context.sources.filter((s) => s.kind === 'reference')) {
+    assert.ok(context.linkedUrls.includes(source.url));
+  }
+});
+
 test('an explicit topic change after the LIM pill retrieves evidence for the new topic', () => {
   const pill = answers.find((answer) => answer.id === 'inspect-1');
   const history = [{ ...pill, citations: [{ sourceId: pill.id }] }];
