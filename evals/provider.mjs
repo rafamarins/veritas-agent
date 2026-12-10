@@ -74,7 +74,7 @@ export default class VeritasProvider {
         accept: 'application/x-ndjson',
       },
       redirect: 'error',
-      body: JSON.stringify({ question, history }),
+      body: JSON.stringify({ question, history, cache: 'bypass' }),
       signal: AbortSignal.timeout(145000),
     });
     if (!response.ok)

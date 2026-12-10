@@ -76,13 +76,21 @@ Each refresh overwrites the local report at `test-results/source-refresh.json`. 
 | | What it keeps |
 | --- | --- |
 | Buyer's browser | Up to 30 chats, each with its latest 30 exchanges, citations, anonymous receipts and votes. An existing single-chat history appears under Your chats. |
-| Worker request | The question and up to eight relevant earlier turns from the open chat. Buyer messages and replies do not go into the server database. |
-| Cloudflare Durable Object | A random receipt per answer, its public guide topic, answer mode, UTC day and current vote. A receipt identifies one answer. There is no buyer or conversation ID. The daily job removes receipts older than 30 days. |
+| Worker request | The question and up to eight relevant earlier turns from the open chat. Buyer conversations stay in browser storage. |
+| Cloudflare Durable Object | Reusable answers generated from public guide questions, plus a random receipt per answer, its public guide topic, answer mode, UTC day and current vote. A receipt identifies one answer. There is no buyer or conversation ID. The daily job removes receipts older than 30 days. |
 | Daily review | Copies of generated answers to public guide questions, source IDs, Jev scores, judge model and the decision for each topic. Active answer styles stay available for later requests. |
 
 On localhost, Wrangler emulates Cloudflare storage and Ollama answers on the machine. On Cloudflare, Workers AI runs Llama 3.3 70B. The standalone Pages site calls the Worker through a service binding. The Home Veritas guide binds directly to the same Worker for its chat page, API and speech assets under `/outros/home-veritas/ask/`. Choose **Buying guide** there to return to the topic and language you were reading. Run `npm run voice:prepare` before packaging the Worker for the guide. Both frontends call their own origin.
 
 Workers Free includes 10,000 AI neurons per account per day. A long question with several sources uses more than a short one, so the app's 200-question daily limit cannot guarantee 200 generated answers. If inference runs out of quota, the chat can still return source excerpts. On-device speech uses no AI neurons. An optional local Jev review uses TypeSafe credits separately. [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+
+## Reusing answers to common questions
+
+In a new chat, “What happens on settlement day?” and “Can you explain the settlement day process?” share one answer. The first eligible request runs the model on the public guide question. The Worker reuses the result only if it has verified publisher quotations, including a citation to that topic’s primary reference. Cache hits return the citations and get a fresh feedback receipt.
+
+The [matcher](src/cache-intents.js) recognises eight general guide topics. It accepts the published question in English, Brazilian Portuguese, Spanish and Simplified Chinese, and equivalent English phrasings. Matching uses the entire question. A follow-up, an extra condition such as late funds, a personal address, or an unfamiliar phrasing takes the usual chat path. The shared cache only receives answers generated from the canonical public question.
+
+Entries expire after 24 hours. Each topic, language and answer style has its own entry. A new Worker deployment starts cold, including deployments that change prompts or source passages. Simultaneous requests can each generate an answer before the first write completes. The edge rate limit and shared daily request limit still apply to hits. The completed API reply reports `cacheStatus` as `hit`, `miss` or `bypass`. A miss means lookup was attempted, even if the generated reply was ineligible for storage. Send `"cache": "bypass"` to request a fresh answer. The daily review also generates fresh answers. [Cloudflare version metadata](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/)
 
 ## Daily review with Jev
 
@@ -112,6 +120,7 @@ npm run test:history
 npm run test:voice
 npm run eval:setup
 npm run eval
+npm run eval:cache
 ```
 
 With the voice assets prepared, run `npm run test:voice -- --kokoro` to check playback of two sentences and `node test/transcribe.browser.mjs` to dictate a fictional question. Add `--webkit` to either command to check WebKit.
@@ -120,7 +129,7 @@ Set `VERITAS_BASE_URL=http://127.0.0.1:8787/outros/home-veritas/ask/` in the env
 
 The [eval dataset](evals/cases.json) contains fictional buyer questions, conversation history where needed, and the expected behaviour for each reply. It covers finance, auctions, settlement, document comparisons, Portuguese questions and personal recall. Negative cases cover requests outside the buying guide, unsupported personal claims and actions the chat cannot take.
 
-Run `npm run eval:setup` once, then `npm run eval` against the same local preview as the journeys. Each case sends only the question and history through the streaming chat API. The [grader](evals/grade.mjs) checks the reply mode, required concepts, known wrong claims and the specified evidence. Publisher quotations are checked against the local index. Lookup links and buyer messages are checked separately. The wording checks are heuristics, so inspect the reply and citations when investigating failures. Source-only fallbacks fail the behavioural cases. The default command disables sharing, telemetry, caching and saved reports.
+Run `npm run eval:setup` once, then `npm run eval` against the same local preview as the journeys. Each case sends its question and history with an explicit cache bypass so the eval exercises the current agent. The [grader](evals/grade.mjs) checks the reply mode, required concepts, known wrong claims and the specified evidence. Publisher quotations are checked against the local index. Lookup links and buyer messages are checked separately. The wording checks are heuristics, so inspect the reply and citations when investigating failures. Source-only fallbacks fail the behavioural cases. The default command disables sharing, telemetry, caching and saved reports.
 
 To inspect individual replies, run this from the repository root after generating the index. The report stays in the ignored `test-results/` directory.
 
@@ -128,6 +137,10 @@ To inspect individual replies, run this from the repository root after generatin
 mkdir -p test-results
 npm --prefix evals run evaluate -- --output ../test-results/buyer-evals.json
 ```
+
+The [cache evals](evals/cache-cases.json) pair equivalent buyer questions with similar questions that need their own answer. Run `npm run eval:cache` for all eight supported topics. Each scenario starts a disposable local Worker and SQLite database. A local model fixture counts inference requests. A hit must make zero calls, replay the original answer and verified citations, and issue a fresh receipt. The suite also exercises language and style changes, conversation history, expiry, and recovery after a model failure.
+
+With Ollama running on port 11434 and the model installed, run `npm run eval:cache -- --ollama qwen2.5:7b` to repeat the settlement scenario with real inference. Both cache commands start their own Worker.
 
 | File | What to look for |
 | --- | --- |

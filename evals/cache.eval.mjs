@@ -1,0 +1,129 @@
+// Run from the repository root. Every run starts with a new local Worker and database.
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, test } from 'node:test';
+import { parseArgs } from 'node:util';
+import guides from '../src/guide/answers.json' with { type: 'json' };
+import cases from './cache-cases.json' with { type: 'json' };
+import { openCacheRuntime } from './cache-runtime.mjs';
+import { evidence } from './provider.mjs';
+
+const { values: { ollama } } = parseArgs({ options: { ollama: { type: 'string' } } });
+let runtime;
+const receipts = new Set();
+beforeEach(async () => { runtime = await openCacheRuntime({ ollamaModel: ollama }); });
+afterEach(async () => { await runtime?.close(); });
+
+async function check(question, status, expectedCalls, options = {}) {
+  const start = runtime.modelCalls.length;
+  const reply = await runtime.send(question, options);
+  assert.equal(reply.cacheStatus, status, question);
+  assert.deepEqual(runtime.modelCalls.slice(start), expectedCalls, 'model calls for: ' + question);
+  assert.match(reply.receipt, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu);
+  assert.ok(!receipts.has(reply.receipt), 'receipt reused for: ' + question);
+  receipts.add(reply.receipt);
+  return reply;
+}
+
+function assertAdmitted(reply, guide) {
+  assert.equal(reply.mode, 'assistant');
+  assert.ok(reply.answer.trim());
+  assert.ok(reply.citations.some((c) => c.url === guide.url), 'missing intended source for ' + guide.id);
+  assert.ok(reply.citations.every((c) => c.kind === 'reference'));
+  assert.deepEqual(evidence(reply.citations, []).invalidCitations, []);
+}
+
+function assertReplay(hit, first) {
+  assert.equal(hit.mode, first.mode);
+  assert.equal(hit.answer, first.answer);
+  assert.deepEqual(hit.citations, first.citations);
+}
+
+const settlement = guides.find((g) => g.id === 'settlement-1');
+for (const row of cases.filter((row) => !ollama || row.topic === settlement.id)) {
+  test(row.topic + ' reuses equivalent questions and bypasses changed meaning', async () => {
+    const guide = guides.find((g) => g.id === row.topic);
+    const first = await check(row.first, 'miss', [guide.question]);
+    assertAdmitted(first, guide);
+    assertReplay(await check(row.equivalent, 'hit', [], { stream: true }), first);
+    for (const question of row.different) {
+      await check(question, 'bypass', [question]);
+    }
+    assertReplay(await check(guide.question, 'hit', []), first);
+  });
+}
+
+if (!ollama) {
+  test('translated guide questions have independent entries', async () => {
+    const english = await check(settlement.question, 'miss', [settlement.question]);
+    for (const { question } of Object.values(settlement.translations)) {
+      const first = await check(question, 'miss', [question], { stream: true });
+      assertAdmitted(first, settlement);
+      assertReplay(await check(question, 'hit', []), first);
+    }
+    assertReplay(await check(settlement.question, 'hit', []), english);
+  });
+
+  test('history, explicit bypass and an action request leave the existing answer intact', async () => {
+    const q = settlement.question;
+    const original = await check(q, 'miss', [q]);
+    const history = [{ id: crypto.randomUUID(), question: 'My fictional lender delayed settlement.',
+      answer: 'Ask your lawyer what remains outstanding.', sourceIds: [] }];
+    await check(q, 'bypass', [q], { history });
+    await check(q, 'bypass', [q], { cache: 'bypass' });
+    const scope = await check('Please contact my lawyer to arrange settlement.', 'bypass', []);
+    assert.equal(scope.mode, 'scope');
+    assertReplay(await check(q, 'hit', []), original);
+  });
+
+  test('a style change uses its own answer and switching back reuses the original', async () => {
+    const q = settlement.question;
+    const original = await check(q, 'miss', [q]);
+    await runtime.setStyle(settlement.id, 'source-first');
+    const alternate = await check(q, 'miss', [q]);
+    assertAdmitted(alternate, settlement);
+    assert.notEqual(alternate.answer, original.answer);
+    assertReplay(await check(q, 'hit', []), alternate);
+    await runtime.setStyle(settlement.id, 'standard');
+    assertReplay(await check(q, 'hit', []), original);
+  });
+
+  test('settlement day and pre-settlement inspections warm separate answers', async () => {
+    const rows = cases.filter((row) => row.topic.startsWith('settlement-'));
+    const originals = [];
+    for (const row of rows) {
+      const guide = guides.find((entry) => entry.id === row.topic);
+      const reply = await check(row.first, 'miss', [guide.question]);
+      assertAdmitted(reply, guide);
+      originals.push(reply);
+    }
+    for (const [i, row] of rows.entries()) {
+      assertReplay(await check(row.equivalent, 'hit', []), originals[i]);
+    }
+  });
+
+  test('a valid quotation from the wrong source cannot warm the cache', async () => {
+    const q = settlement.question;
+    runtime.citeOtherReferenceOnce();
+    const wrong = await check(q, 'miss', [q]);
+    assert.equal(wrong.mode, 'assistant');
+    assert.ok(wrong.citations.length > 0);
+    assert.deepEqual(evidence(wrong.citations, []).invalidCitations, []);
+    assert.ok(wrong.citations.every((citation) => citation.url !== settlement.url));
+    const recovered = await check(q, 'miss', [q]);
+    assertAdmitted(recovered, settlement);
+    assertReplay(await check(q, 'hit', []), recovered);
+  });
+
+  test('expiration forces fresh inference and an outage cannot populate the cache', async () => {
+    const q = settlement.question;
+    const stale = await check(q, 'miss', [q]);
+    await runtime.expire();
+    runtime.failNextInference();
+    const fallback = await check(q, 'miss', [q]);
+    assert.equal(fallback.mode, 'sources');
+    const recovered = await check(q, 'miss', [q]);
+    assertAdmitted(recovered, settlement);
+    assert.notEqual(recovered.answer, stale.answer);
+    assertReplay(await check(q, 'hit', []), recovered);
+  });
+}
