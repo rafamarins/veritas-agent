@@ -186,6 +186,13 @@ function searchIndex(documents) {
       return { doc, score };
     });
 }
+// Keep the reviewed auction rule available when passages about conditional
+// pre-approval or bidding mechanics score higher on overlapping terms.
+const auctionFinance = ['ref-32', 'ref-36'].map((id) =>
+  official.find((doc) => doc.sourceId === id && doc.text === refs.get(id).excerpt),
+);
+const auctionTerms = new Set(['auction', 'auctions']);
+const financeTerms = new Set(['finance', 'finances', 'financing', 'funding', 'bank', 'lender', 'loan', 'mortgage', 'approval']);
 const rankGuides = searchIndex(guide);
 const rankReferences = searchIndex(official);
 const recentIntent =
@@ -248,12 +255,19 @@ export function contextFor(messages, question) {
     if (linked.has(row.doc.url)) row.score += 3;
     if (previousIds.has(row.doc.sourceId)) row.score += 5;
   }
-  const picked = inspectionFollowUp ? [...inspectionEvidence] : [],
-    perPage = new Map();
+  const picked = inspectionFollowUp ? [...inspectionEvidence] : [];
+  const perPage = new Map();
+  if (!inspectionFollowUp && !query.isDisjointFrom(auctionTerms) && !query.isDisjointFrom(financeTerms)) {
+    for (const passage of auctionFinance) {
+      picked.push(passage);
+      linked.add(passage.url);
+      perPage.set(passage.url, 1);
+    }
+  }
   for (const { doc, score } of ranked.sort(byScore)) {
     if (score <= 0 || picked.length === 7) break;
     const count = perPage.get(doc.url) ?? 0;
-    if (count >= 2) continue;
+    if (count >= 2 || picked.includes(doc)) continue;
     picked.push(doc);
     perPage.set(doc.url, count + 1);
   }

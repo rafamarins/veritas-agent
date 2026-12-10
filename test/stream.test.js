@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readChat } from '../pages/public/stream.js';
+import { readAnswer } from '../src/assistant.js';
 import { handleRequest } from '../src/http.js';
 import { modelText } from '../src/model-stream.js';
 
@@ -73,6 +74,7 @@ test('a buyer receives checked words before inference finishes and one receipt a
 test('unknown sources, split links and unsupported quotations cannot appear in streamed text', async () => {
   for (const [tokens, forbidden] of [
     [['["S999"]\nInvented evidence. '], /Invented/],
+    [['["S1"]\nSee (S', '1', '2', ') for details.'], /S1|for details/],
     [['["S1"]\nRead htt', 'ps://example.org now. '], /http|example/],
     [
       ['["S1"]\nIt says “', 'made up council words', ' with no source”. '],
@@ -89,6 +91,28 @@ test('unknown sources, split links and unsupported quotations cannot appear in s
     assert.equal(reply.mode, 'sources');
     assert.ok(reply.citations.length);
   }
+});
+
+test('inline source keys resolve to the selected publisher even when tokens split inside the key', async () => {
+  const tokens = ['["S1"]\nCompare the plans (', 'S', '1', '). Ask ', 'S', '1', ' for details.'];
+  const response = await chat(new Response(tokens.map(event).join('') + end).body, async () => 'receipt');
+  let visible = '';
+  const reply = await readChat(response.body, (part) => { visible += part; });
+  assert.equal(reply.mode, 'assistant');
+  const publisher = reply.citations[0].publisher;
+  assert.equal(reply.answer, `Compare the plans (${publisher}). Ask ${publisher} for details.`);
+  assert.equal(visible, reply.answer);
+  assert.ok(reply.citations[0].quote);
+});
+
+test('JSON replies keep genuine quoted source text and reject unselected inline labels', () => {
+  const quote = 'The drawing is labelled S1.';
+  const source = { key: 'S1', sourceId: 'ref-1', publisher: 'Example council', quote, text: quote };
+  const read = (answer) => readAnswer(JSON.stringify({ answer, sources: ['S1'] }), [source]);
+  assert.equal(read(`S1 says “${quote}”`).answer, `Example council says “${quote}”`);
+  assert.equal(read('See drawing XS1A.').answer, 'See drawing XS1A.');
+  assert.throws(() => read('S12 confirms approval.'), /Unknown inline source/);
+  assert.throws(() => read('See ["S12"].'), /Unknown inline source/);
 });
 
 test('multiple passages from the index can ground a reply without word separators', async () => {

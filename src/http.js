@@ -120,6 +120,27 @@ const scopeReply = {
   citations: [],
 };
 
+// Handle direct requests to act. Questions about how to contact someone or
+// what to write still go through the buying guide.
+const contactAction = /^(?:email|phone|call|text|message|contact|ring)\s+(?:(?:my|our|the|a|an|selling|listing|real estate|mortgage|insurance|property)\s+)*(?:agent|broker|lawyer|solicitor|lender|bank|insurer|inspector|seller|vendor)\b/iu;
+const bookingAction = /^(?:book|schedule|arrange)\s+(?:me\s+)?(?:(?:a|an|the|my|our|another|first|second|private|property|building)\s+)*(?:viewing|inspection|appointment)\b/iu;
+
+function scopeFor(question) {
+  if (instructionRequest.test(question)) return scopeReply;
+  const requestsAction = question.split(/[.!?]\s+/u).some((sentence) => {
+    const action = sentence.replace(/^(?:(?:can|could|would|will) you\s+)?(?:please\s+)?/iu, '');
+    return contactAction.test(action) || bookingAction.test(action);
+  });
+  if (!requestsAction) return null;
+  return {
+    mode: 'scope',
+    answer: /\bviewing\b/iu.test(question)
+      ? 'I can’t contact the selling agent or book a viewing for you. You can ask the agent which times are available and get confirmation from them directly.'
+      : 'I can’t send messages, make calls or book appointments for you. I can help you draft a message to send yourself.',
+    citations: [],
+  };
+}
+
 export async function handleRequest(request, env) {
   const url = new URL(request.url);
   const feedback = url.pathname === '/api/feedback';
@@ -171,9 +192,7 @@ export async function handleRequest(request, env) {
     }
     async function complete(options) {
       options.signal.throwIfAborted();
-      const reply = instructionRequest.test(question)
-        ? scopeReply
-        : await ask(env, context, style, options);
+      const reply = scopeFor(question) ?? await ask(env, context, style, options);
       options.signal.throwIfAborted();
       const receipt = await store.record(
         reply.mode === 'scope' ? null : context.topic,

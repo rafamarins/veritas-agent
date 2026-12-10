@@ -214,6 +214,39 @@ test('requests for privileged instructions stay outside the model', async () => 
   );
   assert.equal((await response.json()).mode, 'scope');
 });
+test('direct contact and booking requests get a capability reply, while drafting requests reach the model', async (t) => {
+  const run = t.mock.fn(async (_, request) => {
+    const { sources } = JSON.parse(request.messages[1].content);
+    return { response: JSON.stringify({ answer: 'Ask which viewing times are available.', sources: [sources[0].key] }) };
+  });
+  const env = {
+    REQUEST_LIMIT: accepted,
+    QUALITY: { getByName: () => ({
+      reserve: async () => ({ allowed: true }),
+      record: async () => crypto.randomUUID(),
+    }) },
+    AI: { run },
+  };
+  for (const question of [
+    'Would you please arrange a private viewing?',
+    'Can you call my lawyer for me?',
+  ]) {
+    const reply = await (await handleRequest(post('/api/chat', { question }), env)).json();
+    assert.equal(reply.mode, 'scope');
+    assert.match(reply.answer, /I can’t/);
+    assert.deepEqual(reply.citations, []);
+    assert.ok(reply.receipt);
+  }
+  assert.equal(run.mock.callCount(), 0);
+  for (const question of [
+    'Can you draft an email to the agent to arrange a viewing?',
+    'Should I contact my lawyer before the auction?',
+  ]) {
+    const reply = await (await handleRequest(post('/api/chat', { question }), env)).json();
+    assert.equal(reply.mode, 'assistant');
+  }
+  assert.equal(run.mock.callCount(), 2);
+});
 test('a daily style change needs stronger evidence and usefulness', () => {
   const base = { grounded: 0.6, useful: 0.7 };
   assert.equal(reviewDecision(base, null), 'needs-review');

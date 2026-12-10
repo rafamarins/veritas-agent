@@ -101,6 +101,24 @@ function unquoteBuyerQuestions(text) {
   );
 }
 
+// Some models repeat selected keys as inline attributions. Use the publisher
+// from the selected evidence and leave literal publisher quotations untouched.
+function displaySources(answer, selected) {
+  function publisher(key) {
+    const source = selected.find((item) => item.key === key);
+    if (!source?.publisher) throw Error('Unknown inline source');
+    return source.publisher;
+  }
+  const text = answer.replace(/["“][^"”]*["”]|\bS[1-9]\d*\b/gu, (match) => {
+    if (match[0] === 'S') return publisher(match);
+    const quoted = match.slice(1, -1);
+    if (selected.some((source) => source.text.includes(quoted))) return match;
+    return match.replace(/\bS[1-9]\d*\b/gu, publisher);
+  });
+  if (text.length > 4200) throw Error('Answer too long');
+  return text;
+}
+
 function finishAnswer(answer, selected) {
   if (typeof answer === 'string') answer = unquoteBuyerQuestions(answer);
   checkProse(answer, selected);
@@ -119,7 +137,7 @@ function finishAnswer(answer, selected) {
       });
     }
   }
-  return { answer: answer.trim(), citations, mode: 'assistant' };
+  return { answer: displaySources(answer, selected).trim(), citations, mode: 'assistant' };
 }
 
 export function readAnswer(raw, sources) {
@@ -160,14 +178,16 @@ async function readStreamingAnswer(tokens, sources, onText) {
     }
     text = text.trimStart();
     if (text.length > 4200) throw Error('Answer too long');
-    // Hold an unfinished URL scheme or quotation until it can be checked.
-    const words = unquoteBuyerQuestions(text).replace(/[a-z:/]+$/iu, '');
+    // Hold unfinished words so split URLs and source keys can be checked.
+    const words = unquoteBuyerQuestions(text).replace(/[a-z\d:/]+$/iu, '');
     const quote = openQuote(words);
     const prefix = quote === -1 ? words : words.slice(0, quote);
-    if (prefix.length > sent) {
-      checkProse(prefix, selected);
-      await onText(prefix.slice(sent));
-      sent = prefix.length;
+    if (!prefix.trim()) continue;
+    checkProse(prefix, selected);
+    const visible = displaySources(prefix, selected);
+    if (visible.length > sent) {
+      await onText(visible.slice(sent));
+      sent = visible.length;
     }
   }
   if (!selected && text.trim() === '[]') return insufficientEvidence;
