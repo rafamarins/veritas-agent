@@ -17,6 +17,7 @@ from openai.types.responses import ResponseTextDeltaEvent
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..retrieval.types import BuyerContext
+from ..workers_ai import WorkersAIModel, daily_allocation_exceeded
 from .evidence import Evidence
 from .prompts import buyer_input, instructions
 from .streaming import TextCallback, read_answer
@@ -68,6 +69,7 @@ async def ask(
     if model is None:
         return fallback
 
+    output_type = str if on_text is not None else draft_schema(evidence)
     agent = Agent(
         name="Ask Veritas",
         model=model,
@@ -75,9 +77,14 @@ async def ask(
             context, list(evidence.selectable), style, streaming=on_text is not None
         ),
         model_settings=ModelSettings(
-            store=False, max_tokens=650, temperature=0, extra_body={"reasoning_effort": "none"}
+            store=False,
+            max_tokens=650,
+            temperature=0,
+            extra_body=model.extra_body(output_type)
+            if isinstance(model, WorkersAIModel)
+            else {"reasoning_effort": "none"},
         ),
-        output_type=str if on_text is not None else draft_schema(evidence),
+        output_type=output_type,
     )
     config = RunConfig(tracing_disabled=True, trace_include_sensitive_data=False)
     question = buyer_input(context, evidence.selectable, evidence.notes)
@@ -97,6 +104,8 @@ async def ask(
             finally:
                 if not run.is_complete:
                     run.cancel()
-    except Exception:  # noqa: BLE001 -- provider adapters have distinct failure types.
+    except Exception as error:  # noqa: BLE001 -- provider adapters have distinct failure types.
         # CancelledError propagates. Do not log provider payloads or buyer text.
+        if isinstance(model, WorkersAIModel) and daily_allocation_exceeded(error):
+            return {**fallback, "providerQuotaExceeded": True}
         return fallback

@@ -1,0 +1,16 @@
+**
+!deploy/
+!deploy/agent.Dockerfile
+!python/
+!python/pyproject.toml
+!python/uv.lock
+!python/src/
+!python/src/**/*.py
+!src/
+!src/guide/
+!src/guide/answers.json
+!src/guide/cards.json
+!src/guide/reference-index.json
+!sources/
+!sources/references.json
+!sources/reviewed-passages.json

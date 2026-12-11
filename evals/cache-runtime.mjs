@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { createTestHarness } from 'wrangler';
@@ -7,6 +10,9 @@ import { readChat } from '../pages/public/stream.js';
 import references from '../sources/references.json' with { type: 'json' };
 import guide from '../src/guide/answers.json' with { type: 'json' };
 import { startPythonAgent } from '../scripts/python-sidecar.mjs';
+
+const edgeRevision = 'edge-eval';
+const modelRevision = 'a'.repeat(64);
 
 function sourceFor(question, sources, useOtherReference) {
   const entry = guide.find((item) => item.question === question ||
@@ -87,6 +93,7 @@ export async function openCacheRuntime({ ollamaModel } = {}) {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
   });
+  let directory;
   let agent;
   let harness;
   async function close() {
@@ -100,24 +107,35 @@ export async function openCacheRuntime({ ollamaModel } = {}) {
           server.close(resolve);
           server.closeAllConnections();
         });
+        if (directory) await rm(directory, { recursive: true, force: true });
       }
     }
   }
   try {
+    directory = await mkdtemp(join(tmpdir(), 'veritas-cache-eval-'));
+    const revisionFile = join(directory, 'revision');
+    await writeFile(revisionFile, modelRevision + '\n');
     agent = await startPythonAgent({
+      revisionFile,
       modelUrl: 'http://127.0.0.1:' + server.address().port, modelName: ollamaModel ?? 'cache-eval',
     });
     harness = createTestHarness({ workers: [{ config: {
       name: 'veritas-cache-eval',
       main: fileURLToPath(new URL('../src/worker.js', import.meta.url)),
       compatibility_date: '2026-11-18',
-      vars: { PYTHON_AGENT_URL: agent.url },
+      vars: { CF_VERSION_METADATA: { id: edgeRevision } },
+      services: [{ binding: 'PYTHON_AGENT', service: 'veritas-python-eval' }],
       durable_objects: { bindings: [{ name: 'QUALITY', class_name: 'VeritasQuality' }] },
       migrations: [{ tag: 'v1', new_sqlite_classes: ['VeritasQuality'] }],
       ratelimits: [{ name: 'REQUEST_LIMIT', namespace_id: '4982', simple: { limit: 1000, period: 60 } }],
+    } }, { config: {
+      name: 'veritas-python-eval',
+      main: fileURLToPath(new URL('./fixtures/python-binding.js', import.meta.url)),
+      compatibility_date: '2026-11-18',
+      vars: { AGENT_ORIGIN: agent.url },
     } }] });
     await harness.listen();
-    const worker = harness.getWorker();
+    const worker = harness.getWorker('veritas-cache-eval');
     const sql = await worker.getDurableObjectStorage('QUALITY', { name: 'veritas' });
     return {
       close, modelCalls,
@@ -145,6 +163,11 @@ export async function openCacheRuntime({ ollamaModel } = {}) {
         if (!response.ok) throw Error('Chat HTTP ' + response.status + ': ' + await response.text());
         const deltas = [];
         const reply = stream ? await readChat(response.body, (text) => deltas.push(text)) : await response.json();
+        if (reply.cacheStatus === 'hit') {
+          assert.deepEqual(await sql.exec('SELECT DISTINCT revision FROM answer_cache'), [
+            { revision: edgeRevision + ':' + modelRevision },
+          ]);
+        }
         if (stream && reply.cacheStatus === 'hit') {
           assert.equal(deltas.join(''), reply.answer, 'streamed cache replay differs from final answer');
         }

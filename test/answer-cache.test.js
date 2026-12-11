@@ -8,6 +8,16 @@ const canonical = answers.find((entry) => entry.id === 'settlement-1');
 const paraphrase = 'What is the settlement day process?';
 const settlementText = 'Confirm the settlement arrangements with your lawyer.';
 
+function agentResponse(mode = 'assistant', url = canonical.url, revision = 'agent-one') {
+  const citations = mode === 'insufficient' ? [] : [{
+    kind: 'reference', url, checkedOn: '2026-01-01', quote: settlementText,
+  }];
+  return new Response([
+    { type: 'model_call' },
+    { type: 'done', topic: canonical.id, revision, reply: { mode, answer: settlementText, citations } },
+  ].map((value) => JSON.stringify(value)).join('\n'));
+}
+
 function fixture() {
   const entries = new Map();
   const calls = [];
@@ -22,22 +32,34 @@ function fixture() {
     readCachedAnswer: (key, revision) => entries.get(revision + key),
     writeCachedAnswer: (key, revision, reply) => entries.set(revision + key, reply),
   };
+  const agent = {
+    revision: 'agent-one',
+    probes: 0,
+    probe() { return Response.json({ revision: this.revision }); },
+    answer() { return agentResponse('assistant', canonical.url, this.revision); },
+  };
   const env = {
     CF_VERSION_METADATA: { id: 'deployment-one' },
     REQUEST_LIMIT: { limit: async () => ({ success: true }) },
     QUALITY: { getByName: () => store },
-    AI: { async run(_, request) {
-      const input = JSON.parse(request.messages[1].content);
-      calls.push(input);
-      const source = input.sources.find((s) => s.publisher === 'Settled' && /Planning for settlement/i.test(s.title)) ?? input.sources[0];
-      return { response: JSON.stringify({ answer: settlementText, sources: [source.key] }) };
+    PYTHON_AGENT: { async fetch(url, init) {
+      if (url === 'http://localhost/revision') {
+        assert.equal(init.method, 'GET');
+        assert.equal(init.headers['x-veritas-worker'], '1');
+        assert.equal(init.body, undefined);
+        agent.probes++;
+        return agent.probe();
+      }
+      assert.equal(url, 'http://localhost/answer');
+      calls.push(JSON.parse(init.body));
+      return agent.answer();
     } },
   };
   const send = (question, extra = {}, stream = false, ctx) => handleRequest(new Request('https://veritas.example/api/chat', {
     method: 'POST', headers: { 'content-type': 'application/json', accept: stream ? 'application/x-ndjson' : 'application/json' },
     body: JSON.stringify({ question, ...extra }),
   }), env, ctx);
-  return { send, env, store, calls, entries, records, budget };
+  return { send, env, store, calls, entries, records, budget, agent };
 }
 
 test('a paraphrase warms the canonical public answer, then a streamed hit avoids inference and gets its own receipt', async () => {
@@ -45,7 +67,7 @@ test('a paraphrase warms the canonical public answer, then a streamed hit avoids
   const first = await (await send(paraphrase)).json();
   assert.equal(first.cacheStatus, 'miss');
   assert.equal(calls[0].question, canonical.question);
-  assert.deepEqual(calls[0].previous, []);
+  assert.deepEqual(calls[0].history, []);
   assert.equal(entries.size, 1);
   const deltas = [];
   const hit = await readChat((await send(canonical.question, {}, true)).body, (delta) => deltas.push(delta));
@@ -59,7 +81,7 @@ test('a paraphrase warms the canonical public answer, then a streamed hit avoids
 });
 
 test('history, personal details, scope and explicit bypass never consume or populate a shared answer', async () => {
-  const { send, calls, entries } = fixture();
+  const { send, calls, entries, agent } = fixture();
   await send(paraphrase);
   const history = [{ id: crypto.randomUUID(), question: 'My fictional lawyer is Jo.', answer: 'Understood.', sourceIds: [] }];
   for (const [question, extra] of [
@@ -76,47 +98,50 @@ test('history, personal details, scope and explicit bypass never consume or popu
   assert.equal(scope.cacheStatus, 'bypass');
   assert.equal(entries.size, 1);
   assert.equal(calls.length, 4);
+  assert.equal(agent.probes, 1);
 });
 
 test('changed style or deployment misses, and warm entries still respect request limits', async () => {
-  const { send, calls, env, budget } = fixture();
+  const { send, calls, env, budget, agent } = fixture();
   await send(paraphrase);
   budget.style = 'source-first';
   assert.equal((await (await send(paraphrase)).json()).cacheStatus, 'miss');
   env.CF_VERSION_METADATA.id = 'deployment-two';
+  assert.equal((await (await send(paraphrase)).json()).cacheStatus, 'miss');
+  agent.revision = 'agent-two';
   assert.equal((await (await send(paraphrase)).json()).cacheStatus, 'miss');
   budget.allowed = false;
   assert.equal((await send(paraphrase)).status, 429);
   budget.allowed = true;
   env.REQUEST_LIMIT.limit = async () => ({ success: false });
   assert.equal((await send(paraphrase)).status, 429);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
+  assert.equal(agent.probes, 4); // Budget and rate-limit rejections skipped the probe.
 });
 
 test('an unavailable cache still permits inference; failed inference never populates the cache', async () => {
-  const { send, calls, env, entries, store } = fixture();
+  const { send, calls, agent, entries, store } = fixture();
   store.readCachedAnswer = () => { throw Error('cache unavailable'); };
   store.writeCachedAnswer = () => { throw Error('cache unavailable'); };
-  assert.equal((await (await send(paraphrase)).json()).mode, 'assistant');
+  const bypass = await (await send(paraphrase)).json();
+  assert.equal(bypass.mode, 'assistant');
+  assert.equal(bypass.cacheStatus, 'bypass');
+  assert.equal(calls[0].question, paraphrase);
+  store.readCachedAnswer = () => null;
   assert.equal(calls.length, 1);
   let writes = 0;
   store.writeCachedAnswer = () => { writes++; };
-  env.AI.run = async () => { throw Error('model unavailable'); };
+  agent.answer = () => agentResponse('sources');
   assert.equal((await (await send(paraphrase)).json()).mode, 'sources');
-  env.AI.run = async () => ({ response: JSON.stringify({ answer: 'Insufficient evidence.', sources: [] }) });
+  agent.answer = () => agentResponse('insufficient');
   assert.equal((await (await send(paraphrase)).json()).mode, 'insufficient');
   assert.equal(writes, 0);
   assert.equal(entries.size, 0);
 });
 
 test('a generated answer must cite the intended public reference before it can be reused', async () => {
-  const { send, env, entries } = fixture();
-  env.AI.run = async (_, request) => {
-    const { sources } = JSON.parse(request.messages[1].content);
-    const other = sources.find((s) => s.kind === 'reference' && !/Planning for settlement/i.test(s.title));
-    assert.ok(other);
-    return { response: JSON.stringify({ answer: 'Consult your lawyer.', sources: [other.key] }) };
-  };
+  const { send, agent, entries } = fixture();
+  agent.answer = () => agentResponse('assistant', 'https://example.org/unrelated');
   const reply = await (await send(paraphrase)).json();
   assert.equal(reply.mode, 'assistant');
   assert.equal(reply.cacheStatus, 'miss');
@@ -124,15 +149,15 @@ test('a generated answer must cite the intended public reference before it can b
   assert.equal(entries.size, 0);
 });
 
-test('Workers AI attempts count even when inference fails; rejected requests do not count', async () => {
-  const { send, env, budget, store } = fixture();
+test('Python model attempts count even when inference fails; rejected requests do not count', async () => {
+  const { send, agent, budget, store } = fixture();
   const writes = [], events = [];
   const ctx = { waitUntil(write) { writes.push(write); } };
   store.countCacheEvent = async (day, event) => {
     events.push({ day, event });
   };
   let attempts = 0;
-  env.AI.run = async () => { attempts++; throw Error('temporarily unavailable'); };
+  agent.answer = () => { attempts++; return agentResponse('sources'); };
   const sendQuestion = () => send(canonical.question, {}, false, ctx);
   const reply = await (await sendQuestion()).json();
   assert.equal(reply.mode, 'sources');
@@ -143,4 +168,40 @@ test('Workers AI attempts count even when inference fails; rejected requests do 
   assert.match(events[0].day, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(events[0].day, events[1].day);
   assert.equal(attempts, 1);
+});
+
+test('an unavailable revision bypasses the cache and uses the original buyer question', async () => {
+  const { send, calls, entries, agent, store } = fixture();
+  const metrics = [];
+  store.countCacheEvent = async (_, event) => { metrics.push(event); };
+  const ctx = { waitUntil() {} };
+  let reads = 0;
+  store.readCachedAnswer = () => { reads++; };
+  for (const probe of [
+    () => new Response(null, { status: 503 }),
+    () => Response.json({ revision: '  ' }),
+    () => new Response('invalid JSON'),
+    () => { throw Error('binding unavailable'); },
+  ]) {
+    agent.probe = probe;
+    const reply = await (await send(paraphrase, {}, false, ctx)).json();
+    assert.equal(reply.cacheStatus, 'bypass');
+    assert.equal(calls.at(-1).question, paraphrase);
+    assert.ok(reply.receipt);
+  }
+  assert.equal(reads, 0);
+  assert.equal(entries.size, 0);
+  assert.deepEqual(metrics, Array(4).fill(['bypass', 'model_call']).flat());
+});
+
+test('a miss racing a backend release returns the answer without warming the old revision', async () => {
+  const { send, agent, entries } = fixture();
+  agent.answer = () => agentResponse('assistant', canonical.url, 'agent-two');
+  const reply = await (await send(paraphrase)).json();
+  assert.equal(reply.cacheStatus, 'miss');
+  assert.equal(reply.answer, settlementText);
+  assert.equal(entries.size, 0);
+  agent.revision = 'agent-two';
+  assert.equal((await (await send(paraphrase)).json()).cacheStatus, 'miss');
+  assert.equal((await (await send(paraphrase)).json()).cacheStatus, 'hit');
 });

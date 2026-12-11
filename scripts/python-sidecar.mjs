@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 const project = fileURLToPath(new URL('../python', import.meta.url));
 let interpreter;
 
-export async function startPythonAgent({ modelUrl, modelName, port = 0, verbose = false }) {
+export async function startPythonAgent({ modelUrl, modelName, revisionFile, port = 0, verbose = false }) {
   interpreter ??= promisify(execFile)('uv', [
     'run', '--project', project, '--locked', 'python', '-c', 'import sys; print(sys.executable)',
   ]).then(({ stdout }) => stdout.trim());
@@ -18,6 +18,7 @@ export async function startPythonAgent({ modelUrl, modelName, port = 0, verbose 
   ], {
     stdio: ['ignore', 'ignore', 'pipe'],
     env: { ...process.env, OLLAMA_URL: modelUrl || '', OLLAMA_MODEL: modelName || '',
+      VERITAS_MODEL_PROVIDER: 'ollama', VERITAS_REVISION_FILE: revisionFile ?? '',
       VERITAS_DATA_ROOT: fileURLToPath(new URL('..', import.meta.url)),
       OPENAI_AGENTS_DISABLE_TRACING: '1', OPENAI_AGENTS_DONT_LOG_MODEL_DATA: '1' },
   });

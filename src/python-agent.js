@@ -1,5 +1,6 @@
-// Private transport for the local Python agent. The Worker owns admission,
+// Private transport for the Python agent. The Worker owns admission,
 // shared storage and the public response (including the anonymous receipt).
+import { dailyChatPause } from './chat-availability.js';
 import { lines } from '../pages/public/stream.js';
 
 function localEndpoint(origin) {
@@ -8,6 +9,17 @@ function localEndpoint(origin) {
       url.username || url.password)
     throw Error('The local Python agent must be on loopback.');
   return url;
+}
+
+// Revision probes carry no buyer data and never run the model.
+export async function pythonRevision(binding, signal) {
+  const response = await binding.fetch('http://localhost/revision', {
+    method: 'GET', redirect: 'manual', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+    headers: { 'x-veritas-worker': '1' },
+  });
+  if (!response.ok) return null;
+  const { revision } = await response.json();
+  return typeof revision === 'string' && revision.trim() ? revision : null;
 }
 
 export async function askPython(env, input, { signal, onText, onMetric } = {}) {
@@ -29,9 +41,13 @@ export async function askPython(env, input, { signal, onText, onMetric } = {}) {
     const event = JSON.parse(line);
     if (event.type === 'model_call') onMetric?.('model_call');
     else if (event.type === 'delta' && typeof event.text === 'string') await onText?.(event.text);
-    else if (event.type === 'done' && event.reply?.answer && Array.isArray(event.reply.citations))
+    else if (event.type === 'done' && event.reply?.answer && Array.isArray(event.reply.citations)) {
+      if (event.providerQuotaExceeded === true && event.reply.mode === 'sources') {
+        const { message, availability } = dailyChatPause();
+        event.reply = { ...event.reply, answer: message, availability };
+      }
       return event;
-    else throw Error('Invalid Python agent response.');
+    } else throw Error('Invalid Python agent response.');
   }
   throw Error('Incomplete Python agent response.');
 }

@@ -70,7 +70,7 @@ Retrieval is ordinary Python and can be tested without inference. The answer ser
 
 The Python package uses a `src` layout with tests outside the importable package. Its catalogue belongs to the application checkout. For a separately installed wheel, set `VERITAS_DATA_ROOT` to a checkout containing `src/guide/` and `sources/`. Startup checks the catalogue before reporting ready. [Python Packaging User Guide](https://packaging.python.org/en/latest/discussions/src-layout-vs-flat-layout/)
 
-Production currently uses the JavaScript Worker and Workers AI. A future cutover needs a private host for the Python service and its model. The [runtime adapter](src/agent-runtime.js) accepts a `PYTHON_AGENT` service binding to a gateway that forwards private requests to the ASGI app. Use the same source revision at the edge and in Python. Set `PYTHON_AGENT_REVISION` to the backend release identifier and change it when the model, prompts or data change. Shared answer reuse for that binding starts once a revision is configured. The local URL setting accepts loopback only.
+The edge calls the same Python answering engine for chat, public cache misses and daily guide reviews. In production the Worker reaches a private Python container through the `PYTHON_AGENT` VPC service binding and Cloudflare Tunnel. Python calls Workers AI through its OpenAI-compatible API. Local development runs the same ASGI service on loopback with Ollama. The edge owns admission, receipts, votes and cache storage. [Production rollout](docs/python-rollout.md)
 
 ## The guide and its sources
 
@@ -108,7 +108,7 @@ In a new chat, “What happens on settlement day?” and “Can you explain the 
 
 The [matcher](src/cache-intents.js) recognises eight general guide topics. It accepts the published question in English, Brazilian Portuguese, Spanish and Simplified Chinese, and equivalent English phrasings. Matching uses the entire question. A follow-up, an extra condition such as late funds, a personal address, or an unfamiliar phrasing takes the usual chat path. The shared cache only receives answers generated from the canonical public question.
 
-Entries expire after 24 hours. Each topic, language and answer style has its own entry. A new Worker deployment starts cold, including deployments that change prompts or source passages. Simultaneous requests can each generate an answer before the first write completes. The edge rate limit and shared daily request limit still apply to hits. The completed API reply reports `cacheStatus` as `hit`, `miss` or `bypass`. A miss means lookup was attempted, even if the generated reply was ineligible for storage. Send `"cache": "bypass"` to request a fresh answer. The daily review also generates fresh answers. [Cloudflare version metadata](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/)
+Entries expire after 24 hours. Each topic, language and answer style has its own entry. Hosted cache keys include the Worker version ID and the digest of the Python code, locked dependencies, image definition and public guide snapshot. A change to either value starts a fresh cache. Simultaneous requests can each generate an answer before the first write completes. The edge rate limit and shared daily request limit still apply to hits. The completed API reply reports `cacheStatus` as `hit`, `miss` or `bypass`. A miss means lookup was attempted, even if the generated reply was ineligible for storage. Send `"cache": "bypass"` to request a fresh answer. The daily review also generates fresh answers. [Cloudflare version metadata](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/)
 
 ## Cache metrics in production
 
@@ -122,9 +122,11 @@ flowchart TD
         Metrics[(Daily cache metrics)]
     end
     Cache -->|Hit| Reply[Reply to buyer]
-    Cache -->|Miss| AI[Workers AI]
-    Fresh -->|Yes| AI
-    Fresh -->|Scope or no evidence| Reply
+    Cache -->|Miss| Python[Private Python agent]
+    Python --> AI[Workers AI]
+    Fresh -->|Yes| Python
+    Fresh -->|Out of scope| Reply
+    Python -->|No evidence| Reply
     AI --> Reply
     AI -.->|Store eligible cited answer after a miss| Cache
     Worker -.->|Bypasses| Metrics
@@ -134,7 +136,7 @@ flowchart TD
 
 Open **Durable Objects** in the Cloudflare dashboard, select the `veritas-agent` Worker’s `VeritasQuality` namespace, then open **Data Studio** and enter the object name `veritas`. The `cache_metrics` table has one row per active UTC day from rollout, containing the date and four counters. The daily cleanup removes rows older than 30 days. Access requires at least Editor permissions on the Worker. [Cloudflare Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/)
 
-Each admitted chat that reaches a cache decision counts once as a hit, miss or bypass. A hit saves one model call. `model_calls` counts attempts sent to the chat model, including failed attempts. For example, an out-of-scope action answered directly adds one bypass and zero model calls. Feedback, rejected requests and scheduled Jev reviews are outside these counters. The Worker writes counters in the background. A failed write logs a warning and can leave the totals incomplete.
+Each admitted chat that reaches a cache decision counts once as a hit, miss or bypass. A hit saves one model call. `model_calls` counts attempts sent to the chat model, including failed attempts. For example, an out-of-scope action answered directly adds one bypass and zero model calls. Feedback, rejected requests and scheduled Jev reviews are outside these counters. Eligible production questions read the private backend version before cache lookup. If the version is unavailable the request bypasses the cache. The Worker writes counters in the background. A failed write logs a warning and can leave the totals incomplete.
 
 The counters use the existing SQLite object and add zero AI calls. At the 200-chat daily cap, Veritas issues at most 400 counter updates per day of admitted chats (one routing decision and at most one model attempt per chat). Each update is one Durable Object request. Workers Free includes 100,000 Durable Object requests per day across the account. Data Studio queries also use that allowance. On Workers Free, exhausting a limit causes operations to fail until reset. Keep the account on Workers Free for that billing protection. [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
 
@@ -215,19 +217,19 @@ mkdir -p test-results
 npm --prefix evals run evaluate -- --output ../test-results/buyer-evals.json
 ```
 
-The [cache evals](evals/cache-cases.json) pair equivalent buyer questions with similar questions that need their own answer. Run `npm run eval:cache` for all eight supported topics. Each scenario starts a disposable local Worker, Python agent and SQLite database. A local model fixture counts inference requests. A hit must make zero calls, replay the original answer and verified citations, and issue a fresh receipt. The suite also exercises language and style changes, conversation history, expiry, and recovery after a model failure.
+The [cache evals](evals/cache-cases.json) pair equivalent buyer questions with similar questions that need their own answer. Run `npm run eval:cache` for all eight supported topics. The suite routes a disposable local Worker binding to the Python service and checks the cache in SQLite. A local model fixture counts inference requests. A hit must make zero calls, replay the original answer and verified citations, and issue a fresh receipt. The suite also exercises language and style changes, conversation history, expiry, and recovery after a model failure.
 
 With Ollama running on port 11434 and the model installed, run `npm run eval:cache -- --ollama qwen2.5:7b` to repeat the settlement scenario with real inference. Both cache commands start their own Worker.
 
 | File | What to look for |
 | --- | --- |
 | [Project prompt history](PROMPTS.md) | Rafael's prompts for this assignment |
-| [Python agent](python/src/veritas_agent/answering/service.py) and [production Worker agent](src/assistant.js) | Model orchestration and citation validation |
-| [Retrieval](src/retrieval.js) | How the guide, the index and previous turns inform an answer |
+| [Python agent](python/src/veritas_agent/answering/service.py) and [edge transport](src/python-agent.js) | SDK orchestration, citation validation and the private HTTP contract |
+| [Retrieval](python/src/veritas_agent/retrieval/context.py) | How the guide, the index and previous turns inform an answer |
 | [Browser chat](pages/public/app.js) and [device history](pages/public/history.js) | Saved chats, migration from the original history, follow-ups and votes |
 | [HTTP handler](src/http.js) and [shared storage](src/quality-store.js) | Input limits, receipts, votes and the daily budget |
 | [Voice controls](pages/public/voice.js) | Editable dictation and on-device playback |
 | [Daily review](src/review.js) and [buyer eval cases](evals/cases.json) | Jev decisions and reproducible checks |
-| [Worker configuration](worker/wrangler.jsonc) and [Pages configuration](pages/wrangler.jsonc) | Llama, Durable Objects, rate limiting, cron and service binding |
+| [Worker configuration](worker/wrangler.jsonc) and [Pages configuration](pages/wrangler.jsonc) | Private agent binding, Durable Objects, rate limiting, cron and Pages binding |
 
 [Contributor instructions](AGENTS.md) · [Verification skill](.agents/skills/verify-veritas/SKILL.md)

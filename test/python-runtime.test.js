@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runDailyMaintenance } from '../src/review.js';
-import { reviewQuestions } from '../src/retrieval.js';
+import { reviewQuestions } from '../src/guide/questions.js';
 import { handleRequest } from '../src/http.js';
 
 test('a bound Python agent receives policies only after admission and keeps evidence off the public reply', async () => {
@@ -28,7 +28,7 @@ test('a bound Python agent receives policies only after admission and keeps evid
       const input = JSON.parse(init.body);
       assert.deepEqual(input.policies, { [topic]: 'source-first' });
       assert.deepEqual(input.history, []);
-      assert.equal(input.include_evidence, false);
+      assert.equal(input.include_evidence, undefined);
       const reply = { mode: 'assistant', answer: 'Fictional reply.', citations: [] };
       return new Response([
         { type: 'model_call' }, { type: 'done', topic, reply, sources: ['private'] },
@@ -37,11 +37,11 @@ test('a bound Python agent receives policies only after admission and keeps evid
   };
   const response = await handleRequest(new Request('https://example.test/api/chat', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ question: 'What happens on settlement day?' }),
+    body: JSON.stringify({ question: 'What happens on settlement day if the bank is late?' }),
   }), env, { waitUntil() {} });
   const result = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(result.cacheStatus, 'bypass'); // No release revision configured.
+  assert.equal(result.cacheStatus, 'bypass');
   assert.equal(result.answer, 'Fictional reply.');
   assert.ok(result.receipt);
   assert.equal(result.sources, undefined);

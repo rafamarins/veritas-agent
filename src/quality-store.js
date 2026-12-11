@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { reviewQuestions } from './retrieval.js';
+import { reviewQuestions } from './guide/questions.js';
 import references from '../sources/references.json' with { type: 'json' };
 import snapshot from './guide/reference-index.json' with { type: 'json' };
 

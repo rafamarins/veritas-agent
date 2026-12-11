@@ -12,7 +12,9 @@ from .contracts import AskRequest
 from .retrieval import context_for
 
 
-async def answer_events(request: AskRequest, model: Model | None) -> AsyncIterator[bytes]:
+async def answer_events(
+    request: AskRequest, model: Model | None, revision: str | None = None
+) -> AsyncIterator[bytes]:
     history = [turn.model_dump(mode="json") for turn in request.history]
     context = context_for(history, request.question)
     topic = context.get("topic")
@@ -36,6 +38,10 @@ async def answer_events(request: AskRequest, model: Model | None) -> AsyncIterat
                     on_model_call=on_model_call,
                 )
             event = {"type": "done", "topic": topic, "reply": reply}
+            if revision:
+                event["revision"] = revision
+            if reply.pop("providerQuotaExceeded", False):
+                event["providerQuotaExceeded"] = True
             if request.include_evidence:
                 event["sources"] = [
                     {"sourceId": source["sourceId"], "text": source["text"]}

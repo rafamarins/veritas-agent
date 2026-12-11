@@ -1,5 +1,5 @@
-import { prepareQuestion } from './agent-runtime.js';
-import { reviewQuestions } from './retrieval.js';
+import { askPython } from './python-agent.js';
+import { reviewQuestions } from './guide/questions.js';
 
 const judgeModel = 'jev-1.14.0';
 
@@ -68,8 +68,7 @@ export function reviewDecision(current, alternate) {
 
 async function evaluate(env, topic, style) {
   const question = reviewQuestions.get(topic);
-  const turn = prepareQuestion(env, [], question);
-  const { reply, sources } = await turn.run(style, undefined, { includeEvidence: true });
+  const { reply, sources } = await askPython(env, { question, history: [], style, include_evidence: true });
   const scores = await judgeAnswer(env, question, reply, sources);
   return {
     style,

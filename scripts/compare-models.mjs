@@ -1,5 +1,5 @@
-import { ask } from '../src/assistant.js';
-import { contextFor } from '../src/retrieval.js';
+import { askPython } from '../src/python-agent.js';
+import { startPythonAgent } from './python-sidecar.mjs';
 
 const [endpoint, ...models] = process.argv.slice(2);
 if (!models.length) {
@@ -9,7 +9,7 @@ if (!models.length) {
 }
 const url = new URL(endpoint);
 if (
-  url.protocol !== 'http:' ||
+  url.protocol !== 'http:' || url.username || url.password ||
   !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
 ) {
   throw Error('Use a local Ollama server.');
@@ -45,42 +45,32 @@ const samples = [
 ];
 
 for (const model of models) {
-  // Load the weights and context at the same capacity as chat, without caching a test prompt.
   const warmup = await fetch(new URL('/api/chat', url), {
     method: 'POST',
-    body: JSON.stringify({
-      model,
-      messages: [],
-      options: { num_ctx: 16384 },
-      stream: false,
-    }),
+    headers: { 'content-type': 'application/json' },
+    redirect: 'error',
+    body: JSON.stringify({ model, messages: [], stream: false }),
   });
   if (!warmup.ok) throw Error(model + ' warmup failed: ' + warmup.status);
   await warmup.json();
-  for (const [sample, question, history = []] of samples) {
-    const start = performance.now();
-    let firstTextMs = null;
-    const env = { OLLAMA_URL: endpoint, OLLAMA_MODEL: model };
-    const context = contextFor(history, question);
-    const reply = await ask(env, context, 'standard', {
-      onText() {
-        firstTextMs ??= Math.round(performance.now() - start);
-      },
-    });
-    const totalMs = Math.round(performance.now() - start);
-    console.log(
-      JSON.stringify({
-        model,
-        sample,
-        firstTextMs,
-        totalMs,
-        mode: reply.mode,
-        answer: reply.answer,
-        citations: reply.citations.map(({ sourceId, quote }) => ({
-          sourceId,
-          quote,
-        })),
-      }),
-    );
+
+  const agent = await startPythonAgent({ modelUrl: url.origin, modelName: model });
+  try {
+    for (const [sample, question, history = []] of samples) {
+      const start = performance.now();
+      let firstTextMs = null;
+      const { reply } = await askPython(
+        { PYTHON_AGENT_URL: agent.url },
+        { question, history },
+        { onText() { firstTextMs ??= Math.round(performance.now() - start); } },
+      );
+      console.log(JSON.stringify({
+        model, sample, firstTextMs, totalMs: Math.round(performance.now() - start),
+        mode: reply.mode, answer: reply.answer,
+        citations: reply.citations.map(({ sourceId, quote }) => ({ sourceId, quote })),
+      }));
+    }
+  } finally {
+    await agent.close();
   }
 }

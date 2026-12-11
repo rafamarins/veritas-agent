@@ -1,14 +1,6 @@
-import { prepareQuestion } from './agent-runtime.js';
+import { askPython, pythonRevision } from './python-agent.js';
 
 let localRevision;
-
-function revisionFor(env) {
-  // Local previews have no deployed version. A restart or model switch goes cold.
-  if (env.PYTHON_AGENT) return env.CF_VERSION_METADATA?.id + ':' + env.PYTHON_AGENT_REVISION;
-  if (!env.OLLAMA_URL && env.CF_VERSION_METADATA?.id) return env.CF_VERSION_METADATA.id;
-  localRevision ??= crypto.randomUUID();
-  return [localRevision, env.PYTHON_AGENT_URL ? 'python' : 'worker', env.OLLAMA_MODEL ?? 'local'].join(':');
-}
 
 function reusable(reply, intent) {
   return reply?.mode === 'assistant' && reply.citations?.length > 0 &&
@@ -18,12 +10,25 @@ function reusable(reply, intent) {
 
 export async function answerPublicIntent(env, store, intent, style = 'standard', options) {
   const key = [intent.topic, intent.locale, style].join('/');
-  const revision = revisionFor(env);
-  let cached;
+  let revision, agentRevision, cached;
   try {
+    if (env.PYTHON_AGENT) {
+      const edgeRevision = env.CF_VERSION_METADATA?.id;
+      if (!edgeRevision) return null;
+      agentRevision = await pythonRevision(env.PYTHON_AGENT, options.signal);
+      options.signal.throwIfAborted();
+      if (!agentRevision) return null;
+      revision = [edgeRevision, agentRevision].join(':');
+    } else {
+      // A local preview and its model share the lifetime of the dev process.
+      localRevision ??= crypto.randomUUID();
+      revision = [localRevision, env.PYTHON_AGENT_URL, env.OLLAMA_MODEL ?? 'local'].join(':');
+    }
     cached = await store.readCachedAnswer(key, revision);
   } catch {
-    console.warn('Answer cache read unavailable');
+    options.signal.throwIfAborted();
+    console.warn('Answer cache lookup unavailable');
+    return null;
   }
   options.signal.throwIfAborted();
   if (reusable(cached, intent)) {
@@ -34,9 +39,10 @@ export async function answerPublicIntent(env, store, intent, style = 'standard',
 
   options.onMetric?.('miss');
   // Only the public guide's own question can populate the shared cache.
-  const { reply } = await prepareQuestion(env, [], intent.question).run(style, options);
+  const { reply, revision: answeredBy } = await askPython(env, { question: intent.question, history: [], style }, options);
   options.signal.throwIfAborted();
-  if (reusable(reply, intent)) {
+  // A rolling deployment may route the probe and answer to different releases.
+  if ((!env.PYTHON_AGENT || agentRevision === answeredBy) && reusable(reply, intent)) {
     try {
       await store.writeCachedAnswer(key, revision, reply);
     } catch {
