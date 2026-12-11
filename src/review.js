@@ -1,5 +1,5 @@
-import { ask } from './assistant.js';
-import { contextFor, reviewQuestions } from './retrieval.js';
+import { prepareQuestion } from './agent-runtime.js';
+import { reviewQuestions } from './retrieval.js';
 
 const judgeModel = 'jev-1.14.0';
 
@@ -68,9 +68,9 @@ export function reviewDecision(current, alternate) {
 
 async function evaluate(env, topic, style) {
   const question = reviewQuestions.get(topic);
-  const context = contextFor([], question);
-  const reply = await ask(env, context, style);
-  const scores = await judgeAnswer(env, question, reply, context.sources);
+  const turn = prepareQuestion(env, [], question);
+  const { reply, sources } = await turn.run(style, undefined, { includeEvidence: true });
+  const scores = await judgeAnswer(env, question, reply, sources);
   return {
     style,
     judgeModel,

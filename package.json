@@ -4,9 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "cd pages && wrangler pages dev -c wrangler.jsonc -c ../worker/wrangler.local.jsonc --ip 127.0.0.1 --port 8794",
+    "dev": "node scripts/dev.mjs",
     "build": "npm run build:worker && npm run build:pages",
-    "test": "node --test test/*.test.js",
+    "test": "npm run test:worker && npm run test:agent",
+    "test:worker": "node --test test/*.test.js",
+    "test:agent": "uv run --project python --locked pytest python/tests -q",
     "test:journey": "node scripts/journey.mjs",
     "predev": "node scripts/write-quick-answers.mjs && node scripts/index-references.mjs",
     "prebuild": "node scripts/write-quick-answers.mjs && node scripts/index-references.mjs",

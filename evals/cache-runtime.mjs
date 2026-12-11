@@ -6,6 +6,7 @@ import { createTestHarness } from 'wrangler';
 import { readChat } from '../pages/public/stream.js';
 import references from '../sources/references.json' with { type: 'json' };
 import guide from '../src/guide/answers.json' with { type: 'json' };
+import { startPythonAgent } from '../scripts/python-sidecar.mjs';
 
 function sourceFor(question, sources, useOtherReference) {
   const entry = guide.find((item) => item.question === question ||
@@ -26,16 +27,33 @@ export async function openCacheRuntime({ ollamaModel } = {}) {
   let failNext = false;
   let otherReference = false;
   let fixtureError;
+  async function proxyOllama(req, res, body) {
+    const upstream = await fetch(new URL(req.url, 'http://127.0.0.1:11434'), {
+      method: req.method, headers: { 'content-type': 'application/json' }, body, redirect: 'error',
+    });
+    res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'application/json' });
+    await pipeline(upstream.body, res);
+  }
   const server = createServer(async (req, res) => {
     try {
-      if (req.method !== 'POST' || req.url !== '/api/chat') {
-        res.writeHead(404).end();
-        return;
-      }
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = Buffer.concat(chunks);
-      const { messages, stream } = JSON.parse(body);
+      if (['/api/show', '/api/tags', '/api/create'].includes(req.url)) {
+        if (ollamaModel) {
+          await proxyOllama(req, res, req.method === 'GET' ? undefined : body);
+        } else if (req.url === '/api/show') {
+          res.writeHead(200).end(JSON.stringify({ parameters: 'num_ctx 16384' }));
+        } else {
+          res.writeHead(404).end();
+        }
+        return;
+      }
+      if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
+        res.writeHead(404).end();
+        return;
+      }
+      const { messages, stream, model } = JSON.parse(body);
       const { question, sources } = JSON.parse(messages.find((m) => m.role === 'user').content);
       modelCalls.push(question);
       if (failNext) {
@@ -44,24 +62,32 @@ export async function openCacheRuntime({ ollamaModel } = {}) {
         return;
       }
       if (ollamaModel) {
-        const upstream = await fetch('http://127.0.0.1:11434/api/chat', {
-          method: 'POST', headers: { 'content-type': 'application/json' }, body, redirect: 'error',
-        });
-        res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'application/json' });
-        await pipeline(upstream.body, res);
+        await proxyOllama(req, res, body);
         return;
       }
       const source = sourceFor(question, sources, otherReference);
       otherReference = false;
       const keys = source ? [source.key] : [];
       const answer = 'Public guide response ' + modelCalls.length + '.';
+      const completion = { id: 'chatcmpl-eval-' + modelCalls.length, model,
+        created: Math.floor(Date.now() / 1000) };
       if (stream) {
-        res.writeHead(200, { 'content-type': 'application/x-ndjson' });
-        res.write(JSON.stringify({ message: { content: JSON.stringify(keys) + '\n' } }) + '\n');
-        res.end(JSON.stringify({ message: { content: answer }, done: true }) + '\n');
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const chunk = (delta, finishReason = null) => {
+          const event = { ...completion, object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta, finish_reason: finishReason }] };
+          res.write('data: ' + JSON.stringify(event) + '\n\n');
+        };
+        chunk({ role: 'assistant', content: JSON.stringify(keys) + '\n' });
+        chunk({ content: answer });
+        chunk({}, 'stop');
+        res.end('data: [DONE]\n\n');
       } else {
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ message: { content: JSON.stringify({ answer, sources: keys }) } }));
+        res.end(JSON.stringify({ ...completion, object: 'chat.completion', choices: [{
+          index: 0, finish_reason: 'stop', message: { role: 'assistant',
+            content: JSON.stringify({ answer, sources: keys }) },
+        }] }));
       }
     } catch (error) {
       fixtureError = error;
@@ -74,26 +100,35 @@ export async function openCacheRuntime({ ollamaModel } = {}) {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
   });
-  const harness = createTestHarness({ workers: [{ config: {
-    name: 'veritas-cache-eval',
-    main: fileURLToPath(new URL('../src/worker.js', import.meta.url)),
-    compatibility_date: '2026-11-18',
-    vars: { OLLAMA_URL: 'http://127.0.0.1:' + server.address().port, OLLAMA_MODEL: ollamaModel ?? 'cache-eval' },
-    durable_objects: { bindings: [{ name: 'QUALITY', class_name: 'VeritasQuality' }] },
-    migrations: [{ tag: 'v1', new_sqlite_classes: ['VeritasQuality'] }],
-    ratelimits: [{ name: 'REQUEST_LIMIT', namespace_id: '4982', simple: { limit: 1000, period: 60 } }],
-  } }] });
+  let agent;
+  let harness;
   async function close() {
     try {
-      await harness.close();
+      await harness?.close();
     } finally {
-      await new Promise((resolve) => {
-        server.close(resolve);
-        server.closeAllConnections();
-      });
+      try {
+        await agent?.close();
+      } finally {
+        await new Promise((resolve) => {
+          server.close(resolve);
+          server.closeAllConnections();
+        });
+      }
     }
   }
   try {
+    agent = await startPythonAgent({
+      modelUrl: 'http://127.0.0.1:' + server.address().port, modelName: ollamaModel ?? 'cache-eval',
+    });
+    harness = createTestHarness({ workers: [{ config: {
+      name: 'veritas-cache-eval',
+      main: fileURLToPath(new URL('../src/worker.js', import.meta.url)),
+      compatibility_date: '2026-11-18',
+      vars: { PYTHON_AGENT_URL: agent.url },
+      durable_objects: { bindings: [{ name: 'QUALITY', class_name: 'VeritasQuality' }] },
+      migrations: [{ tag: 'v1', new_sqlite_classes: ['VeritasQuality'] }],
+      ratelimits: [{ name: 'REQUEST_LIMIT', namespace_id: '4982', simple: { limit: 1000, period: 60 } }],
+    } }] });
     await harness.listen();
     const worker = harness.getWorker();
     const sql = await worker.getDurableObjectStorage('QUALITY', { name: 'veritas' });

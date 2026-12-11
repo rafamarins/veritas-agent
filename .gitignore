@@ -25,3 +25,10 @@ evals/results/
 
 /pages/public/voice-assets/
 /pages/public/whisper-assets/
+
+# Python development
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]

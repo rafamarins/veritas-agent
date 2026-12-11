@@ -4,7 +4,8 @@
   "main": "../src/worker.js",
   "compatibility_date": "2026-11-18",
   "vars": {
-    "ENABLE_JEV_REVIEW": false
+    "ENABLE_JEV_REVIEW": false,
+    "PYTHON_AGENT_URL": "http://127.0.0.1:8795"
   },
   "assets": {
     "directory": "../pages/public",

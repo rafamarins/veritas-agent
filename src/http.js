@@ -1,8 +1,7 @@
-import { ask } from './assistant.js';
+import { prepareQuestion } from './agent-runtime.js';
 import { answerPublicIntent } from './answer-cache.js';
 import { matchCacheIntent } from './cache-intents.js';
 import { dailyChatPause } from './chat-availability.js';
-import { contextFor } from './retrieval.js';
 
 const maxBytes = 32768;
 const uuid =
@@ -187,10 +186,11 @@ export async function handleRequest(request, env, ctx) {
       return problem('Enter a question of up to 2,000 characters.', 400);
     const history = historyFrom(input.history);
     const scope = scopeFor(question);
-    const intent = !scope && input.cache !== 'bypass' ? matchCacheIntent(question, history) : null;
-    const context = scope || intent ? null : contextFor(history, question);
-    const topic = intent?.topic ?? context?.topic ?? null;
-    const { allowed, style } = await store.reserve(topic);
+    const cacheReady = !env.PYTHON_AGENT || Boolean(env.PYTHON_AGENT_REVISION);
+    const intent = cacheReady && !scope && input.cache !== 'bypass' ? matchCacheIntent(question, history) : null;
+    const turn = scope || intent ? null : prepareQuestion(env, history, question);
+    let topic = intent?.topic ?? turn?.topic ?? null;
+    const { allowed, style, policies } = await store.reserve(topic, Boolean(turn?.needsPolicies));
     if (!allowed) {
       const { message, availability } = dailyChatPause();
       return json({ error: message, availability }, 429);
@@ -210,7 +210,9 @@ export async function handleRequest(request, env, ctx) {
         reply = await answerPublicIntent(env, store, intent, style, options);
       } else {
         onMetric('bypass');
-        reply = { ...(scope ?? await ask(env, context, style, options)), cacheStatus: 'bypass' };
+        if (scope) reply = scope;
+        else ({ reply, topic } = await turn.run(style, options, { policies }));
+        reply = { ...reply, cacheStatus: 'bypass' };
       }
       signal.throwIfAborted();
       const receipt = await store.record(topic, reply.cacheStatus === 'hit' ? 'cached' : reply.mode);
