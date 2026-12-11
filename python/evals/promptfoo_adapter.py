@@ -1,4 +1,4 @@
-"""Optional Promptfoo entry points for the same local buyer evaluations."""
+"""Promptfoo provider and assertion for the local buyer evaluation suite."""
 
 import json
 

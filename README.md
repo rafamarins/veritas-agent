@@ -199,6 +199,7 @@ npm run test:journey
 npm run test:journey -- --webkit
 npm run test:history
 npm run test:voice
+npm run eval:setup
 npm run eval
 npm run eval:cache
 ```
@@ -209,24 +210,22 @@ The default test command runs the Worker suite and pytest. Use `npm run test:age
 
 ### Evaluate buyer answers
 
-With Ollama and `npm run dev` running, use `npm run eval` to exercise all 17 [buyer cases](python/evals/datasets/cases.json) through the public chat API. The Python runner sends each fictional question with its history, bypasses the public answer cache and reads the completed stream. Set `VERITAS_BASE_URL=http://127.0.0.1:8787/outros/home-veritas/ask/` to target the integrated local guide for the evals and browser journeys.
+Run `npm run eval:setup` once to install the pinned Promptfoo CLI. With Ollama and `npm run dev` running, `npm run eval` runs all 17 [buyer cases](python/evals/datasets/cases.json) through Promptfoo. The [Python provider](python/evals/promptfoo_adapter.py) sends each fictional question and its history to the local chat API, bypasses the public answer cache and reads the completed stream. Set `VERITAS_BASE_URL=http://127.0.0.1:8787/outros/home-veritas/ask/` to target the integrated local guide.
 
-For an in-process run, choose an installed Ollama model. This runs 15 cases directly through the Python agent. The two remaining cases exercise the Worker's handling of requests for hidden instructions and actions on a buyer’s behalf. The runner lists them separately. The direct command uses the checked-in guide and reviewed passages when the expanded index is absent.
+Promptfoo calls the [Python grader](python/evals/grading.py) to check answer mode, required concepts and known wrong claims. The [citation checks](python/evals/evidence.py) verify publisher quotations and dates against the local snapshot, guide quotations against the guide, and personal recall against the supplied history. Lookup links carry no quoted advice. A source-only fallback fails a behavioural case. The wording checks are heuristics, so inspect the replies and citations when investigating failures.
+
+The default command disables sharing, telemetry, caching and saved reports. Pass Promptfoo flags after `--` to filter by case description or save a report. Output paths are relative to `evals/`.
+
+```sh
+npm run eval -- --filter-pattern asbestos
+npm run eval -- --output ../test-results/buyer-evals.json
+```
+
+To debug the agent directly with an installed Ollama model, run the Python command below. It uses the same grader for 15 cases and lists the two that require the Worker to handle requests for hidden instructions and actions on a buyer’s behalf. For timing and multilingual samples, see [model comparison](docs/model-comparison.md).
 
 ```sh
 uv run --directory python --locked python -m evals.runner --model qwen3.8
 ```
-
-The [grader](python/evals/grading.py) checks answer mode, required concepts and known wrong claims. The [citation checks](python/evals/evidence.py) verify publisher quotations and dates against the local snapshot, guide quotations against the guide, and personal recall against the supplied history. Lookup links carry no quoted advice. The wording checks are heuristics. Inspect the reply and citations when investigating failures. A source-only fallback fails a behavioural case. A transport error counts separately and the runner continues with the next case. Both produce a non-zero exit status.
-
-The runner prints results by default. Use `--filter` to select cases by description or `--output` to save replies and failure reasons locally.
-
-```sh
-npm run eval -- --filter asbestos
-npm run eval -- --output test-results/buyer-evals.json
-```
-
-For the optional Promptfoo report, run `npm run eval:setup` once, then `npm run eval:promptfoo` against the preview. Its [Python adapter](python/evals/promptfoo_adapter.py) uses the same cases, provider and grader. For timing and multilingual samples, see [model comparison](docs/model-comparison.md).
 
 ### Verify Worker caching
 
