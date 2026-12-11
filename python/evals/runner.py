@@ -78,7 +78,9 @@ def main() -> int:
         status: sum(row["status"] == status for row in results)
         for status in ("passed", "failed", "error")
     }
-    print(f"{counts['passed']} passed, {counts['failed']} failed, {counts['error']} errors")
+    errors = counts["error"]
+    error_label = "error" if errors == 1 else "errors"
+    print(f"{counts['passed']} passed, {counts['failed']} failed, {errors} {error_label}")
     if args.output:
         report = {"target": args.model or "preview", "counts": counts, "results": results}
         args.output.parent.mkdir(parents=True, exist_ok=True)
