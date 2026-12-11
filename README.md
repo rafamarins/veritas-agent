@@ -14,7 +14,7 @@ The buyer saw a garage converted into a bedroom. When they ask about a carport i
 
 ## Try it locally
 
-Use Node.js 24 or 26, npm and an Ollama chat model with JSON output. Start Ollama, then run these commands.
+Use Node.js 24 or 26, npm, [uv](https://docs.astral.sh/uv/getting-started/installation/) and an Ollama chat model with JSON output. The agent requires Python 3.11 or later. uv installs a compatible interpreter and the locked dependencies on first run. Start Ollama, then run these commands.
 
 ```sh
 git clone https://github.com/rafamarins/veritas-agent.git
@@ -26,7 +26,7 @@ npm run dev
 
 Open [Ask Veritas on localhost](http://127.0.0.1:8794). The setup command lists your installed models and saves your choice in the ignored file `worker/.dev.vars`. The daily Jev review is optional for chat. You can also skip model setup to explore the indexed excerpts. Local development needs no Cloudflare account.
 
-For a faster local demo, install `qwen2.5:7b` with Ollama and choose it during setup. To switch an existing checkout, change `OLLAMA_MODEL` in `worker/.dev.vars` and restart Wrangler. The 7B model gave its first readable words in a median of 2.1 seconds on an M3 Pro, compared with 8.8 seconds for Qwen3.8. It missed some source details in testing. [Model comparison and sample questions](docs/model-comparison.md)
+For a faster local demo, install `qwen2.5:7b` with Ollama and choose it during setup. To switch an existing checkout, change `OLLAMA_MODEL` in `worker/.dev.vars` and restart `npm run dev`. In the earlier JavaScript benchmark, the 7B model gave its first readable words in a median of 2.1 seconds on an M3 Pro, compared with 8.8 seconds for Qwen3.8. It missed some source details in testing. [Model comparison and sample questions](docs/model-comparison.md)
 
 ### Try a follow-up
 
@@ -54,6 +54,24 @@ Whisper Tiny detects the spoken language and transcribes up to 30 seconds at a t
 
 If on-device dictation is unavailable, supported browsers offer their own speech recognition in the browser's language. A note under the microphone tells you when the browser may use its speech service.
 
+## Python agent
+
+`npm run dev` starts the existing site on port 8794 and the private Python service on port 8795. The Worker admits the request, checks for a reusable public answer and sends a fresh question with its permitted history to Python. Python ranks passages from the shared catalogue and runs one OpenAI Agents SDK agent against Ollama. The Worker attaches a new feedback receipt before returning the result to the browser. Restart the preview after editing Python or refreshing the catalogue.
+
+| To change | Start here |
+| --- | --- |
+| Passage ranking, topic selection or follow-ups | [Retrieval](python/src/veritas_agent/retrieval/context.py) |
+| The instructions and evidence the model sees | [Prompts](python/src/veritas_agent/answering/prompts.py) |
+| SDK model, turn limit or structured output | [Answer service](python/src/veritas_agent/answering/service.py) and [model configuration](python/src/veritas_agent/model.py) |
+| Which source IDs, quotations and incremental text reach the buyer | [Evidence selection](python/src/veritas_agent/answering/evidence.py), [validation](python/src/veritas_agent/answering/validation.py) and [streaming](python/src/veritas_agent/answering/streaming.py) |
+| The private HTTP contract or cancellation | [Request types](python/src/veritas_agent/contracts.py), [ASGI app](python/src/veritas_agent/server.py) and [event stream](python/src/veritas_agent/events.py) |
+
+Retrieval is ordinary Python and can be tested without inference. The answer service accepts an injected model. JSON callers get a typed draft. For browser streams, the model selects sources first and Python checks each visible prefix. Both paths verify the completed answer and build citations from the index. SDK tracing and provider storage are disabled. The browser supplies the conversation on each turn. The SDK uses Ollama’s OpenAI-compatible endpoint, so local development needs no OpenAI key. [Agents SDK output types](https://openai.github.io/openai-agents-python/agents/#output-types) · [Agents SDK streaming](https://openai.github.io/openai-agents-python/streaming/) · [Ollama compatibility](https://docs.ollama.com/api/openai-compatibility)
+
+The Python package uses a `src` layout with tests outside the importable package. Its catalogue belongs to the application checkout. For a separately installed wheel, set `VERITAS_DATA_ROOT` to a checkout containing `src/guide/` and `sources/`. Startup checks the catalogue before reporting ready. [Python Packaging User Guide](https://packaging.python.org/en/latest/discussions/src-layout-vs-flat-layout/)
+
+Production currently uses the JavaScript Worker and Workers AI. A future cutover needs a private host for the Python service and its model. The [runtime adapter](src/agent-runtime.js) accepts a `PYTHON_AGENT` service binding to a gateway that forwards private requests to the ASGI app. Use the same source revision at the edge and in Python. Set `PYTHON_AGENT_REVISION` to the backend release identifier and change it when the model, prompts or data change. Shared answer reuse for that binding starts once a revision is configured. The local URL setting accepts loopback only.
+
 ## The guide and its sources
 
 The app uses the Home Veritas artwork, fonts and boxed arrow. Its 52 topic cards and 82 detailed questions cover the buying process. The questions also have Brazilian Portuguese, Spanish and Simplified Chinese versions. [Read the buying guide](https://rafael.co.nz/outros/home-veritas/)
@@ -67,7 +85,7 @@ npx playwright install chromium
 npm run references:refresh
 ```
 
-The indexer checks each page for its reviewed excerpt before accepting more text. If wording changes or a publisher blocks the fetch, it keeps the last verified text and date for that URL. When a catalogue entry points to a new URL, the index starts with the reviewed excerpt for the new entry. The expanded index stays outside Git. The Worker searches the index when a buyer asks a question.
+The indexer checks each page for its reviewed excerpt before accepting more text. If wording changes or a publisher blocks the fetch, it keeps the last verified text and date for that URL. When a catalogue entry points to a new URL, the index starts with the reviewed excerpt for the new entry. The expanded index stays outside Git. The agent searches the index when a buyer asks a question.
 
 Each refresh overwrites the local report at `test-results/source-refresh.json`. It lists each checked publisher page, its result, whether its indexed passages changed, and the check dates before and after the run. Use `review-needed` to find the exact reviewed passages that disappeared. Use `fetch-failed` or `extract-failed` to troubleshoot a page that could not be read.
 
@@ -80,7 +98,7 @@ Each refresh overwrites the local report at `test-results/source-refresh.json`. 
 | Cloudflare Durable Object | Reusable answers generated from public guide questions, plus a random receipt per answer, its public guide topic, answer mode, UTC day and current vote. A receipt identifies one answer. There is no buyer or conversation ID. The daily job removes receipts older than 30 days. |
 | Daily review | Copies of generated answers to public guide questions, source IDs, Jev scores, judge model and the decision for each topic. Active answer styles stay available for later requests. |
 
-On localhost, Wrangler emulates Cloudflare storage and Ollama answers on the machine. On Cloudflare, Workers AI runs Llama 3.3 70B. The standalone Pages site calls the Worker through a service binding. The Home Veritas guide binds directly to the same Worker for its chat page, API and speech assets under `/outros/home-veritas/ask/`. Choose **Buying guide** there to return to the topic and language you were reading. Run `npm run voice:prepare` before packaging the Worker for the guide. Both frontends call their own origin.
+On localhost, Wrangler emulates Cloudflare storage and the Python agent calls Ollama on the machine. On Cloudflare, Workers AI runs Llama 3.3 70B. The standalone Pages site calls the Worker through a service binding. The Home Veritas guide binds directly to the same Worker for its chat page, API and speech assets under `/outros/home-veritas/ask/`. Choose **Buying guide** there to return to the topic and language you were reading. Run `npm run voice:prepare` before packaging the Worker for the guide. Both frontends call their own origin.
 
 Workers Free includes 10,000 AI neurons per account per day. A long question with several sources uses more than a short one, so the app's 200-question daily limit cannot guarantee 200 generated answers. If inference runs out of quota, the chat can still return source excerpts. On-device speech uses no AI neurons. An optional local Jev review uses TypeSafe credits separately. [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)
 
@@ -159,7 +177,7 @@ The Worker answers each public question with two fixed styles. One gives the usu
 
 The alternate style needs at least 0.85 for support and 0.75 for usefulness. When both answers can be scored, neither score may fall and their combined improvement must reach 0.15. These are initial thresholds for this project. If neither answer meets both thresholds, the run flags the topic for review. A failed judge run keeps the current style. Votes can move a question up the review list. They cannot rewrite prompts or edit guidance.
 
-For a fresh local setup, export `TYPESAFE_API_KEY` from your secret manager before running `npm run model:local`. The setup script writes it to the private, ignored `worker/.dev.vars`. For an existing checkout, add that key to the same file and restart Wrangler. For an intentional local Jev review, enable `ENABLE_JEV_REVIEW` in the local Worker configuration before starting Wrangler, then run `npm run review:local`. Repeating a completed day skips the model calls.
+For a fresh local setup, export `TYPESAFE_API_KEY` from your secret manager before running `npm run model:local`. The setup script writes it to the private, ignored `worker/.dev.vars`. For an existing checkout, add that key to the same file and restart `npm run dev`. For an intentional local Jev review, enable `ENABLE_JEV_REVIEW` in the local Worker configuration before starting Wrangler, then run `npm run review:local`. Repeating a completed day skips the model calls.
 
 ## Chat safeguards
 
@@ -184,7 +202,7 @@ npm run eval:cache
 
 With the voice assets prepared, run `npm run test:voice -- --kokoro` to check playback of two sentences and `node test/transcribe.browser.mjs` to dictate a fictional question. Add `--webkit` to either command to check WebKit.
 
-Set `VERITAS_BASE_URL=http://127.0.0.1:8787/outros/home-veritas/ask/` in the environment to run the journeys and evals against the integrated local guide. The build compiles both Cloudflare bundles locally. The browser journeys and Promptfoo evals need a running local preview with a working chat model.
+Set `VERITAS_BASE_URL=http://127.0.0.1:8787/outros/home-veritas/ask/` in the environment to run the journeys and evals against the integrated local guide. The default test command runs the Worker and Python suites. For Python alone, use `npm run test:agent`. Run `uv run --project python --locked ruff check python` to lint the package and `uv run --project python --locked ty check python/src` to check its types. The build compiles both Cloudflare bundles locally. The browser journeys and Promptfoo evals need a running local preview with a working chat model.
 
 The [eval dataset](evals/cases.json) contains fictional buyer questions, conversation history where needed, and the expected behaviour for each reply. It covers finance, auctions, settlement, document comparisons, Portuguese questions and personal recall. Negative cases cover requests outside the buying guide, unsupported personal claims and actions the chat cannot take.
 
@@ -197,14 +215,14 @@ mkdir -p test-results
 npm --prefix evals run evaluate -- --output ../test-results/buyer-evals.json
 ```
 
-The [cache evals](evals/cache-cases.json) pair equivalent buyer questions with similar questions that need their own answer. Run `npm run eval:cache` for all eight supported topics. Each scenario starts a disposable local Worker and SQLite database. A local model fixture counts inference requests. A hit must make zero calls, replay the original answer and verified citations, and issue a fresh receipt. The suite also exercises language and style changes, conversation history, expiry, and recovery after a model failure.
+The [cache evals](evals/cache-cases.json) pair equivalent buyer questions with similar questions that need their own answer. Run `npm run eval:cache` for all eight supported topics. Each scenario starts a disposable local Worker, Python agent and SQLite database. A local model fixture counts inference requests. A hit must make zero calls, replay the original answer and verified citations, and issue a fresh receipt. The suite also exercises language and style changes, conversation history, expiry, and recovery after a model failure.
 
 With Ollama running on port 11434 and the model installed, run `npm run eval:cache -- --ollama qwen2.5:7b` to repeat the settlement scenario with real inference. Both cache commands start their own Worker.
 
 | File | What to look for |
 | --- | --- |
 | [Project prompt history](PROMPTS.md) | Rafael's prompts for this assignment |
-| [Chat prompt and output checks](src/assistant.js) | Worker AI binding, local model and citation validation |
+| [Python agent](python/src/veritas_agent/answering/service.py) and [production Worker agent](src/assistant.js) | Model orchestration and citation validation |
 | [Retrieval](src/retrieval.js) | How the guide, the index and previous turns inform an answer |
 | [Browser chat](pages/public/app.js) and [device history](pages/public/history.js) | Saved chats, migration from the original history, follow-ups and votes |
 | [HTTP handler](src/http.js) and [shared storage](src/quality-store.js) | Input limits, receipts, votes and the daily budget |

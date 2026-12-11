@@ -1,13 +1,13 @@
-import { ask } from './assistant.js';
-import { contextFor } from './retrieval.js';
+import { prepareQuestion } from './agent-runtime.js';
 
 let localRevision;
 
 function revisionFor(env) {
   // Local previews have no deployed version. A restart or model switch goes cold.
+  if (env.PYTHON_AGENT) return env.CF_VERSION_METADATA?.id + ':' + env.PYTHON_AGENT_REVISION;
   if (!env.OLLAMA_URL && env.CF_VERSION_METADATA?.id) return env.CF_VERSION_METADATA.id;
   localRevision ??= crypto.randomUUID();
-  return localRevision + ':' + (env.OLLAMA_MODEL ?? 'local');
+  return [localRevision, env.PYTHON_AGENT_URL ? 'python' : 'worker', env.OLLAMA_MODEL ?? 'local'].join(':');
 }
 
 function reusable(reply, intent) {
@@ -34,8 +34,7 @@ export async function answerPublicIntent(env, store, intent, style = 'standard',
 
   options.onMetric?.('miss');
   // Only the public guide's own question can populate the shared cache.
-  const context = contextFor([], intent.question);
-  const reply = await ask(env, context, style, options);
+  const { reply } = await prepareQuestion(env, [], intent.question).run(style, options);
   options.signal.throwIfAborted();
   if (reusable(reply, intent)) {
     try {

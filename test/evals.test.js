@@ -39,6 +39,17 @@ test('the seller and auction cases reject answers which reverse the advice', () 
   }
 });
 
+test('the auction grader distinguishes a warning from permission to defer finance', () => {
+  const description = 'Conditional pre-approval before an auction';
+  const citations = [reference('ref-32')];
+  const advice = 'Auctions are unconditional. Confirm finance before bidding. ';
+  const warning = 'Do not assume you can sort out finance afterwards.';
+  const permission = 'You can sort out finance afterwards.';
+  assert.equal(score(description, advice + warning, citations).pass, true);
+  assert.equal(score(description, advice + permission, citations).pass, false);
+  assert.equal(score(description, advice + warning + ' However, ' + permission, citations).pass, false);
+});
+
 test('a buyer can be told to check a map without the agent claiming it searched', () => {
   const { id, url, publisher } = catalogue.find((c) => c.id === 'ref-1');
   const citations = [{ kind: 'lookup', sourceId: id, publisher, url, quote: '' }];

@@ -60,7 +60,7 @@ export class VeritasQuality extends DurableObject {
         .toArray()[0]?.style ?? 'standard'
     );
   }
-  reserve(topic) {
+  reserve(topic, includePolicies = false) {
     const allowed =
       this.sql
         .exec(
@@ -69,6 +69,10 @@ export class VeritasQuality extends DurableObject {
           maxChatRequests,
         )
         .toArray().length > 0;
+    if (allowed && includePolicies) {
+      const rows = this.sql.exec('SELECT topic, style FROM policies').toArray();
+      return { allowed, policies: Object.fromEntries(rows.map((row) => [row.topic, row.style])) };
+    }
     return { allowed, style: this.style(topic ?? '') };
   }
   countCacheEvent(day, event) {
