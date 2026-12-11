@@ -5,6 +5,8 @@ from collections.abc import AsyncIterator
 from openai import AsyncOpenAI, AsyncStream
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
+from ..ollama import OllamaContext
+
 
 class CompletedChatStream(AsyncStream[ChatCompletionChunk]):
     async def __aiter__(self) -> AsyncIterator[ChatCompletionChunk]:
@@ -21,7 +23,18 @@ class CompletedChatStream(AsyncStream[ChatCompletionChunk]):
 
 
 class VeritasModelClient(AsyncOpenAI):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._ollama = None
+        if self.base_url.host in {"localhost", "127.0.0.1", "::1"}:
+            origin = str(self.base_url.copy_with(path="/")).rstrip("/")
+            self._ollama = OllamaContext(self._client, origin)
+
     async def post(self, path: str, **kwargs):
+        if path == "/chat/completions" and self._ollama is not None:
+            body = kwargs["body"]
+            kwargs["body"] = {**body, "model": await self._ollama.select(body["model"])}
+
         # The SDK converts Chat Completions to Responses events, losing finish_reason.
         # Check the typed chunks before that conversion; the SDK still owns SSE and cleanup.
         if path == "/chat/completions" and kwargs.get("stream"):

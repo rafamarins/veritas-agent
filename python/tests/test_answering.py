@@ -92,7 +92,10 @@ def exercise(chunks=None, *, draft=None, context=CONTEXT, finish_reason="stop"):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
             client = VeritasModelClient(
-                base_url="http://127.0.0.1/v1", api_key="fixture", http_client=http, max_retries=0
+                base_url="https://model.example/v1",
+                api_key="fixture",
+                http_client=http,
+                max_retries=0,
             )
             model = OpenAIChatCompletionsModel("fixture", client)
             return await ask(

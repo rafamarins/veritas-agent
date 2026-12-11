@@ -33,15 +33,32 @@ export async function openCacheRuntime({ ollamaModel } = {}) {
   let failNext = false;
   let otherReference = false;
   let fixtureError;
+  async function proxyOllama(req, res, body) {
+    const upstream = await fetch(new URL(req.url, 'http://127.0.0.1:11434'), {
+      method: req.method, headers: { 'content-type': 'application/json' }, body, redirect: 'error',
+    });
+    res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'application/json' });
+    await pipeline(upstream.body, res);
+  }
   const server = createServer(async (req, res) => {
     try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = Buffer.concat(chunks);
+      if (['/api/show', '/api/tags', '/api/create'].includes(req.url)) {
+        if (ollamaModel) {
+          await proxyOllama(req, res, req.method === 'GET' ? undefined : body);
+        } else if (req.url === '/api/show') {
+          res.writeHead(200).end(JSON.stringify({ parameters: 'num_ctx 16384' }));
+        } else {
+          res.writeHead(404).end();
+        }
+        return;
+      }
       if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
         res.writeHead(404).end();
         return;
       }
-      const chunks = [];
-      for await (const chunk of req) chunks.push(chunk);
-      const body = Buffer.concat(chunks);
       const { messages, stream, model } = JSON.parse(body);
       const { question, sources } = JSON.parse(messages.find((m) => m.role === 'user').content);
       modelCalls.push(question);
@@ -51,11 +68,7 @@ export async function openCacheRuntime({ ollamaModel } = {}) {
         return;
       }
       if (ollamaModel) {
-        const upstream = await fetch('http://127.0.0.1:11434/v1/chat/completions', {
-          method: 'POST', headers: { 'content-type': 'application/json' }, body, redirect: 'error',
-        });
-        res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'application/json' });
-        await pipeline(upstream.body, res);
+        await proxyOllama(req, res, body);
         return;
       }
       const source = sourceFor(question, sources, otherReference);
