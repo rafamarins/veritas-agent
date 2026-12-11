@@ -20,6 +20,7 @@ dev = ["httpx2>=2.18,<3", "pytest>=9,<10", "ruff>=0.14,<1", "ty>=1.4,<2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100

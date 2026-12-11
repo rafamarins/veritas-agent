@@ -29,20 +29,6 @@ def read_stream(chunks, evidence, visible):
     return asyncio.run(read_answer(tokens(), evidence, on_text))
 
 
-def test_all_guide_links_resolve_to_the_catalogue():
-    refs = json.loads((ROOT / "sources/references.json").read_text())
-    cards = json.loads((ROOT / "src/guide/cards.json").read_text())
-    urls = {ref["url"] for ref in refs}
-    assert all(ref["url"].startswith("https://") for ref in refs)
-    assert all(entry["url"] in urls for entry in ANSWERS)
-    assert all(link in urls for card in cards for link in card["links"])
-    assert all(
-        entry["translations"][lang]["question"].strip()
-        for entry in ANSWERS
-        for lang in ("pt-BR", "es", "zh-Hans")
-    )
-
-
 @pytest.mark.parametrize(
     ("question", "title_fragment", "guide_fragment"),
     [

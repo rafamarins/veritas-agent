@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import suppress
 
 from agents import Model
@@ -14,7 +14,7 @@ from .retrieval import context_for
 
 async def answer_events(
     request: AskRequest, model: Model | None, revision: str | None = None
-) -> AsyncIterator[bytes]:
+) -> AsyncGenerator[bytes, None]:
     history = [turn.model_dump(mode="json") for turn in request.history]
     context = context_for(history, request.question)
     topic = context.get("topic")

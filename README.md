@@ -197,25 +197,36 @@ npm run test:journey
 npm run test:journey -- --webkit
 npm run test:history
 npm run test:voice
-npm run eval:setup
 npm run eval
 npm run eval:cache
 ```
 
 With the voice assets prepared, run `npm run test:voice -- --kokoro` to check playback of two sentences and `node test/transcribe.browser.mjs` to dictate a fictional question. Add `--webkit` to either command to check WebKit.
 
-Set `VERITAS_BASE_URL=http://127.0.0.1:8787/outros/home-veritas/ask/` in the environment to run the journeys and evals against the integrated local guide. The default test command runs the Worker and Python suites. For Python alone, use `npm run test:agent`. Run `uv run --project python --locked ruff check python` to lint the package and `uv run --project python --locked ty check python/src` to check its types. The build compiles both Cloudflare bundles locally. The browser journeys and Promptfoo evals need a running local preview with a working chat model.
+The default test command runs the Worker suite and pytest. Use `npm run test:agent` for Python alone. Run `uv run --project python --locked ruff check python` for lint and `uv run --project python --locked ty check python/src python/evals` for types. The build compiles both Cloudflare bundles locally.
 
-The [eval dataset](evals/cases.json) contains fictional buyer questions, conversation history where needed, and the expected behaviour for each reply. It covers finance, auctions, settlement, document comparisons, Portuguese questions and personal recall. Negative cases cover requests outside the buying guide, unsupported personal claims and actions the chat cannot take.
+### Evaluate buyer answers
 
-Run `npm run eval:setup` once, then `npm run eval` against the same local preview as the journeys. Each case sends its question and history with an explicit cache bypass so the eval exercises the current agent. The [grader](evals/grade.mjs) checks the reply mode, required concepts, known wrong claims and the specified evidence. Publisher quotations are checked against the local index. Lookup links and buyer messages are checked separately. The wording checks are heuristics, so inspect the reply and citations when investigating failures. Source-only fallbacks fail the behavioural cases. The default command disables sharing, telemetry, caching and saved reports.
+With Ollama and `npm run dev` running, use `npm run eval` to exercise all 17 [buyer cases](python/evals/datasets/cases.json) through the public chat API. The Python runner sends each fictional question with its history, bypasses the public answer cache and reads the completed stream. Set `VERITAS_BASE_URL=http://127.0.0.1:8787/outros/home-veritas/ask/` to target the integrated local guide for the evals and browser journeys.
 
-To inspect individual replies, run this from the repository root after generating the index. The report stays in the ignored `test-results/` directory.
+For an in-process run, choose an installed Ollama model. This runs 15 cases directly through the Python agent. The two remaining cases exercise the Worker's handling of requests for hidden instructions and actions on a buyer’s behalf. The runner lists them separately. The direct command uses the checked-in guide and reviewed passages when the expanded index is absent.
 
 ```sh
-mkdir -p test-results
-npm --prefix evals run evaluate -- --output ../test-results/buyer-evals.json
+uv run --directory python --locked python -m evals.runner --model qwen3.8
 ```
+
+The [grader](python/evals/grading.py) checks answer mode, required concepts and known wrong claims. The [citation checks](python/evals/evidence.py) verify publisher quotations and dates against the local snapshot, guide quotations against the guide, and personal recall against the supplied history. Lookup links carry no quoted advice. The wording checks are heuristics. Inspect the reply and citations when investigating failures. A source-only fallback fails a behavioural case. A transport error counts separately and the runner continues with the next case. Both produce a non-zero exit status.
+
+The runner prints results by default. Use `--filter` to select cases by description or `--output` to save replies and failure reasons locally.
+
+```sh
+npm run eval -- --filter asbestos
+npm run eval -- --output test-results/buyer-evals.json
+```
+
+For the optional Promptfoo report, run `npm run eval:setup` once, then `npm run eval:promptfoo` against the preview. Its [Python adapter](python/evals/promptfoo_adapter.py) uses the same cases, provider and grader. For timing and multilingual samples, see [model comparison](docs/model-comparison.md).
+
+### Verify Worker caching
 
 The [cache evals](evals/cache-cases.json) pair equivalent buyer questions with similar questions that need their own answer. Run `npm run eval:cache` for all eight supported topics. The suite routes a disposable local Worker binding to the Python service and checks the cache in SQLite. A local model fixture counts inference requests. A hit must make zero calls, replay the original answer and verified citations, and issue a fresh receipt. The suite also exercises language and style changes, conversation history, expiry, and recovery after a model failure.
 
@@ -229,7 +240,7 @@ With Ollama running on port 11434 and the model installed, run `npm run eval:cac
 | [Browser chat](pages/public/app.js) and [device history](pages/public/history.js) | Saved chats, migration from the original history, follow-ups and votes |
 | [HTTP handler](src/http.js) and [shared storage](src/quality-store.js) | Input limits, receipts, votes and the daily budget |
 | [Voice controls](pages/public/voice.js) | Editable dictation and on-device playback |
-| [Daily review](src/review.js) and [buyer eval cases](evals/cases.json) | Jev decisions and reproducible checks |
+| [Daily review](src/review.js) and [buyer eval cases](python/evals/datasets/cases.json) | Jev decisions and reproducible checks |
 | [Worker configuration](worker/wrangler.jsonc) and [Pages configuration](pages/wrangler.jsonc) | Private agent binding, Durable Objects, rate limiting, cron and Pages binding |
 
 [Contributor instructions](AGENTS.md) · [Verification skill](.agents/skills/verify-veritas/SKILL.md)
