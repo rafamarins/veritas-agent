@@ -1,0 +1,26 @@
+services:
+  agent:
+    build:
+      context: ..
+      dockerfile: deploy/agent.Dockerfile
+    environment:
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:?Set the Workers AI account ID}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:?Set the Workers AI token}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; assert urlopen('http://127.0.0.1:8795/health', timeout=3).status == 204"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    network_mode: service:agent
+    depends_on:
+      agent:
+        condition: service_healthy
+        restart: true
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TRANSPORT_PROTOCOL: quic
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set the connector token for the private tunnel}
+    restart: unless-stopped

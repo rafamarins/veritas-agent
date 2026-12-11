@@ -1,4 +1,4 @@
-import { prepareQuestion } from './agent-runtime.js';
+import { askPython } from './python-agent.js';
 import { answerPublicIntent } from './answer-cache.js';
 import { matchCacheIntent } from './cache-intents.js';
 import { dailyChatPause } from './chat-availability.js';
@@ -186,11 +186,9 @@ export async function handleRequest(request, env, ctx) {
       return problem('Enter a question of up to 2,000 characters.', 400);
     const history = historyFrom(input.history);
     const scope = scopeFor(question);
-    const cacheReady = !env.PYTHON_AGENT || Boolean(env.PYTHON_AGENT_REVISION);
-    const intent = cacheReady && !scope && input.cache !== 'bypass' ? matchCacheIntent(question, history) : null;
-    const turn = scope || intent ? null : prepareQuestion(env, history, question);
-    let topic = intent?.topic ?? turn?.topic ?? null;
-    const { allowed, style, policies } = await store.reserve(topic, Boolean(turn?.needsPolicies));
+    const intent = !scope && input.cache !== 'bypass' ? matchCacheIntent(question, history) : null;
+    let topic = intent?.topic ?? null;
+    const { allowed, style, policies } = await store.reserve(topic, !scope && !intent);
     if (!allowed) {
       const { message, availability } = dailyChatPause();
       return json({ error: message, availability }, 429);
@@ -205,13 +203,11 @@ export async function handleRequest(request, env, ctx) {
     async function complete({ signal, onText }) {
       signal.throwIfAborted();
       const options = { signal, onText, onMetric };
-      let reply;
-      if (intent) {
-        reply = await answerPublicIntent(env, store, intent, style, options);
-      } else {
+      let reply = intent ? await answerPublicIntent(env, store, intent, style, options) : null;
+      if (!reply) {
         onMetric('bypass');
         if (scope) reply = scope;
-        else ({ reply, topic } = await turn.run(style, options, { policies }));
+        else ({ reply, topic } = await askPython(env, { question, history, style, policies }, options));
         reply = { ...reply, cacheStatus: 'bypass' };
       }
       signal.throwIfAborted();

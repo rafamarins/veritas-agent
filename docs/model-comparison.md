@@ -4,9 +4,9 @@ Ask Veritas retrieves the same publisher passages regardless of the model. The m
 
 For an English local demo, use Qwen2.5 7B Instruct. Across these four questions its median time to first text was 2.1 seconds and it finished in 6.1 seconds. Qwen3.8 took 8.8 and 18.7 seconds. The original prompt produced an English answer to a Portuguese question on the 7B model. The revised prompt corrected the language in a seven-question follow-up. The smaller model still made an unsupported claim about council records in Portuguese. The comparison supports a fast local demo option. It does not establish equivalent accuracy on the whole guide.
 
-## Reproduce
+## Run the comparison against the Python agent
 
-Start Ollama and install the models you want to compare. Generate the local source index, then run the comparison from the repository root.
+Install uv and start Ollama. From the repository root, prepare the source index and select the models to compare.
 
 ```sh
 npm ci
@@ -15,7 +15,7 @@ ollama pull qwen2.5:7b
 node scripts/compare-models.mjs http://127.0.0.1:11434 qwen2.5:7b
 ```
 
-Pass additional installed model names after the endpoint to compare them in order. Each JSON line includes the complete answer and the excerpts the interface would display. The script preloads each model with an empty conversation, then runs public examples through the real retrieval, streaming, citation checks and fallback. The first-text time ends at the first validated answer fragment. An answer without a fragment has no first-text time. Browser rendering, network travel to Cloudflare and model loading are outside these timings.
+Pass additional installed model names after the endpoint to compare them in order. The script preloads each model with an empty conversation, starts the local Python service, and sends the seven questions through retrieval and the Agents SDK. Each output line includes the model, answer mode, complete answer and first quotation for each citation. Timings start when the client sends the question. First-text time records the first validated answer fragment, or `null` when the agent returns excerpts. Total time covers retrieval, inference, validation and local HTTP streaming. The measurements below came from the earlier JavaScript agent.
 
 ## Original four-question benchmark on 19 November 2026
 
