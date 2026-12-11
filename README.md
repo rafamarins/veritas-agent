@@ -24,7 +24,9 @@ npm run model:local
 npm run dev
 ```
 
-Open [Ask Veritas on localhost](http://127.0.0.1:8794). The setup command lists your installed models and saves your choice in the ignored file `worker/.dev.vars`. The daily Jev review is optional for chat. You can also skip model setup to explore the indexed excerpts. Local development needs no Cloudflare account.
+Open [Ask Veritas on localhost](http://127.0.0.1:8794). The setup command lists your installed models and saves your choice in the ignored file `worker/.dev.vars`. On the first model call, Python checks Ollama’s configured context window. If it is smaller than 16,384 tokens or the server cannot report it, Veritas creates a local model tag with that capacity using the selected model’s weights. The base model and server settings stay available to other applications. [Ollama context configuration](https://docs.ollama.com/api/openai-compatibility#setting-the-local-context-size)
+
+The daily Jev review is optional for chat. You can also skip model setup to explore the indexed excerpts. Local development needs no Cloudflare account.
 
 For a faster local demo, install `qwen2.5:7b` with Ollama and choose it during setup. To switch an existing checkout, change `OLLAMA_MODEL` in `worker/.dev.vars` and restart `npm run dev`. In the earlier JavaScript benchmark, the 7B model gave its first readable words in a median of 2.1 seconds on an M3 Pro, compared with 8.8 seconds for Qwen3.8. It missed some source details in testing. [Model comparison and sample questions](docs/model-comparison.md)
 
