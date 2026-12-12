@@ -106,14 +106,12 @@ class Catalogue:
                 )
             )
         )
-        self.auction_finance = [
-            next(
-                d
-                for d in official
-                if d.source_id == key and d.text == self.references[key]["excerpt"]
-            )
-            for key in ("ref-32", "ref-36")
-        ]
+        self.excerpts = {
+            doc.source_id: doc
+            for doc in official
+            if doc.text == self.references[doc.source_id]["excerpt"]
+        }
+        self.auction_finance = [self.excerpts[key] for key in ("ref-32", "ref-36")]
 
 
 @lru_cache(maxsize=1)

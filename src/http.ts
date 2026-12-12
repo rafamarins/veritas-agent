@@ -117,7 +117,8 @@ export async function handleRequest(request: Request, env: Env, ctx?: ExecutionC
         const result = scope ? { reply: scope, topic: null } : await askPython(env, {
           question, history: history.map(previousTurn), style, policies,
         }, options);
-        topic = result.topic;
+        // Explicitly private turns must not influence topic review or FAQ counts.
+        topic = cache === 'bypass' ? null : result.topic;
         reply = { ...result.reply, cacheStatus: 'bypass' };
       }
       signal.throwIfAborted();

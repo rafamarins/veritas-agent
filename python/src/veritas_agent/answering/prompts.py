@@ -19,6 +19,17 @@ Paraphrase in up to three short paragraphs. The interface attaches exact quotati
 
 def instructions(context: BuyerContext, keys: list[str], style: str, *, streaming: bool) -> str:
     parts = [GUIDANCE]
+    if context.get("propertyChecks"):
+        parts.append(
+            "Treat checker results as unverified buyer observations. A mapped feature is a "
+            "reason to investigate. No match or an unavailable check never establishes safety. "
+            "A flood match could be a flood plain, flood prone area or overland flow path. "
+            "Do not assume which. The shallow landslide check starts at moderate susceptibility, "
+            "so a lower category may still be mapped. A base zone at one point cannot identify "
+            "a neighbour's zone. Do not infer site conditions, pipe locations, approval or future "
+            "development. Suggest a specific question for the council or relevant specialist. "
+            "Use historical planning guidance only for general principles, never current rules."
+        )
     if streaming:
         parts.append(
             "Write the source keys you chose as a JSON array on the very first line. "

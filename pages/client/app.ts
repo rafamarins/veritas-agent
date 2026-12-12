@@ -6,6 +6,8 @@ import {
   savedToDevice,
   updateHistory,
 } from './history.ts';
+import { parseProperty } from './property.ts';
+import { propertyPanel } from './property-view.ts';
 import { quickTopics } from './quick-answers.ts';
 import { trimQuestion } from './text.ts';
 import { limits } from './contracts.ts';
@@ -22,6 +24,8 @@ const form = $('#composer', HTMLFormElement),
   clear = $('#clear', HTMLButtonElement),
   status = $('#status');
 question.maxLength = limits.question;
+let checksPanel: HTMLElement | null = null;
+let propertyDraft = false;
 const embedded = document.body.hasAttribute('data-embedded');
 if (embedded) {
   const content = document.createElement('div');
@@ -32,11 +36,29 @@ if (embedded) {
 
   if (window.parent !== window) {
     window.addEventListener('message', (event) => {
-      if (
-        event.source === window.parent &&
-        event.origin === location.origin &&
-        event.data?.type === 'veritas:pause'
-      ) stopVoice();
+      if (event.source !== window.parent || event.origin !== location.origin) return;
+      if (event.data?.type === 'veritas:pause') {
+        dismissChecks();
+        stopVoice();
+        return;
+      }
+      if (new URLSearchParams(location.search).get('embed') !== '1') return;
+      const checks = parseProperty(event.data);
+      if (!checks) return;
+      // A buyer may type their own question instead of choosing a suggestion.
+      if (!question.value && !sending && !$('#dictate').hasAttribute('data-active')) {
+        history.replaceState(null, '', '#new');
+        navigate({ focus: false });
+      }
+      dismissChecks();
+      checksPanel = propertyPanel(checks, startPropertyChat, () => {
+        dismissChecks();
+        question.focus();
+      });
+      $('.hero').after(checksPanel);
+      syncComposerActions();
+      content.scrollTop = 0;
+      if (!question.value && !sending) $('#property-title').focus({ preventScroll: true });
     });
     window.addEventListener('keydown', (event) => {
       // Dictation handles Escape on the document before it reaches the window.
@@ -65,6 +87,34 @@ const availabilityKey = 'veritas-agent.daily-limit';
 let reopenTimer: number | undefined;
 let paused = false;
 let selectedGuideTurn: Message | null = null;
+
+function dismissChecks() {
+  if (checksPanel && question.value && !currentChat()) propertyDraft = true;
+  checksPanel?.remove();
+  checksPanel = null;
+}
+
+function startPropertyChat(draft: string) {
+  if (sending || paused || $('#send', HTMLButtonElement).disabled) return;
+  if (question.value) {
+    status.textContent = 'Send or clear your draft before choosing a question.';
+    question.focus();
+    return;
+  }
+  // A previous draft may have kept the original chat open during handoff.
+  history.replaceState(null, '', '#new');
+  selectQuickTopic(null);
+  stopVoice();
+  propertyDraft = true;
+  render();
+  question.value = draft;
+  question.rows = 5;
+  question.focus();
+  question.setSelectionRange(0, 0);
+  question.scrollTop = 0;
+  $('.panel-content').scrollTop = 0;
+  status.textContent = 'Review your question before sending.';
+}
 
 function selectQuickTopic(item: typeof quickTopics[number] | null) {
   const answer = $('#quick-answer');
@@ -163,7 +213,7 @@ function render() {
   const label = $('label[for="question"]');
   label.classList.toggle('visually-hidden', !paused);
   label.textContent = paused ? 'Your unsent question' : 'Your question';
-  $('.starters').hidden = paused;
+  $('.starters').hidden = paused || propertyDraft;
   const skip = $('.skip', HTMLAnchorElement);
   skip.href = paused ? '#quick-title' : '#question';
   skip.textContent = paused ? 'Skip to quick answers' : 'Skip to your question';
@@ -238,6 +288,8 @@ form.addEventListener('submit', async (event) => {
   }
   const id = before?.id || crypto.randomUUID();
   const guideTurn = selectedGuideTurn;
+  const propertyChat = propertyDraft || before?.propertyChat === true || Boolean(checksPanel);
+  dismissChecks();
   const controller = new AbortController();
   stopVoice();
   requestController = controller;
@@ -249,8 +301,13 @@ form.addEventListener('submit', async (event) => {
   render();
   showLatest();
   try {
+    const payload = chatPayload(
+      [...(before?.messages || []), ...(guideTurn ? [guideTurn] : [])],
+      text,
+      propertyChat ? 'bypass' : undefined,
+    );
     const { availability, ...reply } = await ask(
-      chatPayload([...(before?.messages || []), ...(guideTurn ? [guideTurn] : [])], text),
+      payload,
       (delta) => {
         if (requestController === controller) appendAnswer(delta);
       },
@@ -274,6 +331,7 @@ form.addEventListener('submit', async (event) => {
       return [
         {
           id,
+          ...(propertyChat && { propertyChat: true }),
           title: chat?.title || text,
           messages: [...(chat?.messages || []), ...(guideTurn ? [guideTurn] : []), turn].slice(-30),
         },
@@ -285,6 +343,8 @@ form.addEventListener('submit', async (event) => {
       throw Error(
         'This chat changed in another tab. Check the latest message and send again.',
       );
+    propertyDraft = false;
+    question.rows = 2;
     selectQuickTopic(null);
     if (!before) {
       if (embedded) history.replaceState(null, '', '#chat/' + id);
@@ -295,6 +355,7 @@ form.addEventListener('submit', async (event) => {
       : 'Browser storage is unavailable. This reply will last until you close the tab.';
   } catch (e) {
     if (controller.signal.aborted) return;
+    propertyDraft = propertyChat;
     question.value = text;
     if (e instanceof ChatPaused) pauseChat(e.availability, e.message);
     status.textContent = e instanceof ChatPaused && paused ? ''
@@ -342,6 +403,9 @@ function navigate({ focus = true, keepDraft = false } = {}) {
   pending = null;
   sending = false;
   question.readOnly = false;
+  dismissChecks();
+  propertyDraft = false;
+  question.rows = 2;
   if (!keepDraft) {
     question.value = '';
     selectQuickTopic(null);

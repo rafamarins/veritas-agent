@@ -66,7 +66,35 @@ def _guides(corpus: Catalogue, query: tuple[str, ...], follow: FollowUp):
     return top
 
 
-def _references(corpus, query, follow, guides, linked):
+# These checked excerpts aren't linked from the general guide cards. Keep them
+# selectable even when a guide match would otherwise narrow the evidence.
+_PROPERTY_SOURCES = (
+    ({"overland", "flood"}, ("ref-49", "ref-52")),
+    ({"landslide", "landslides", "slope", "slopes", "geotechnical"}, ("ref-50",)),
+    ({"zoning", "unitary", "neighbouring", "development"}, ("ref-51", "ref-53")),
+    ({"stormwater", "drainage", "drains", "drain"}, ("ref-52",)),
+    ({"extension", "extend", "extensions"}, ("ref-10", "ref-39")),
+    ({"lim", "councilrecord"}, ("ref-39", "ref-9")),
+)
+
+
+def _property_sources(query: tuple[str, ...], follow: FollowUp) -> list[str]:
+    if follow.inspection:
+        return []
+    # A short second follow-up may only have the previous citation to go on.
+    prior = sorted(follow.previous_ids & {"ref-49", "ref-50", "ref-51", "ref-53"})
+    if "auckland" not in {*query, *follow.related} and not prior:
+        return []
+    for focus in (query, follow.related):
+        matches = [
+            key for words, keys in _PROPERTY_SOURCES if words.intersection(focus) for key in keys
+        ]
+        if matches:
+            return list(dict.fromkeys(matches))[:7]
+    return prior
+
+
+def _references(corpus, query, follow, guides, linked, property_sources):
     expanded = dict.fromkeys(follow.related)
     for doc, _ in guides[:2]:
         expanded.update(dict.fromkeys(terms(doc.title)))
@@ -82,10 +110,12 @@ def _references(corpus, query, follow, guides, linked):
         and {"auction", "auctions"}.intersection(query)
         and _FINANCE.intersection(query)
     ):
-        for doc in corpus.auction_finance:
-            picked.append(doc)
-            linked[doc.url] = None
-            counts[doc.url] += 1
+        picked.extend(corpus.auction_finance)
+    else:
+        picked.extend(corpus.excerpts[key] for key in property_sources)
+    for doc in picked:
+        linked[doc.url] = None
+        counts[doc.url] += 1
 
     reserved = {d.id for d in corpus.inspection_evidence}
     for score, doc in ranked:
@@ -110,7 +140,8 @@ def context_for(messages: Sequence[Mapping], question: str) -> BuyerContext:
     topic = next((doc for doc, _ in top if doc.id in corpus.review_questions), None)
     follow_guide = topic if follow.inspection else None
     linked = dict.fromkeys(url for _, urls in top[:3] for url in urls)
-    picked = _references(corpus, query, follow, top, linked)
+    property_sources = _property_sources(query, follow)
+    picked = _references(corpus, query, follow, top, linked, property_sources)
     guides = [doc for doc, _ in top[:3]]
     if follow.inspection and corpus.inspection not in guides:
         guides.append(corpus.inspection)
@@ -137,6 +168,8 @@ def context_for(messages: Sequence[Mapping], question: str) -> BuyerContext:
         "previous": [{"question": m["question"], "answer": m["answer"]} for m in history],
         "sources": [d.source(i, focus, d is follow_guide) for i, d in enumerate(picked, 1)],
     }
+    if property_sources:
+        result["propertyChecks"] = True
     language = corpus.languages.get(question.strip().lower())
     if language:
         result["language"] = language

@@ -382,5 +382,50 @@
     "url": "https://www.unittitles.govt.nz/buying-or-selling-a-unit-title/buying-or-selling-a-unit-title/buying-a-unit-title/",
     "excerpt": "The owner of a unit title (such as an apartment) must give you information about the unit before you agree to buying it.",
     "checkedOn": "2026-11-19"
+  },
+  {
+    "id": "ref-49",
+    "publisher": "Auckland Council",
+    "title": "Preparing Auckland for winter storms",
+    "url": "https://ourauckland.aucklandcouncil.govt.nz/news/2024/05/preparing-auckland-for-winter-storms/",
+    "excerpt": "find out whether your home is in a flood prone, flood plain, or overland flow path area",
+    "checkedOn": "2026-12-12",
+    "scope": "excerpt"
+  },
+  {
+    "id": "ref-50",
+    "publisher": "Auckland Council",
+    "title": "Understanding Auckland’s regional landslide susceptibility maps",
+    "url": "https://ourauckland.aucklandcouncil.govt.nz/news/2026/08/understanding-auckland-s-regional-landslide-susceptibility-maps/",
+    "excerpt": "This helps people decide whether further investigation, for example like checking property files for existing geotechnical assessments, or getting professional, site-specific advice is warranted.",
+    "checkedOn": "2026-12-12",
+    "scope": "excerpt"
+  },
+  {
+    "id": "ref-51",
+    "publisher": "Auckland Council",
+    "title": "The unitary plan: What do the zones mean?",
+    "url": "https://ourauckland.aucklandcouncil.govt.nz/news/2016/09/what-are-zones/",
+    "excerpt": "Under the unitary plan, zones manage how different areas are used, developed or protected.",
+    "checkedOn": "2026-12-12",
+    "scope": "excerpt"
+  },
+  {
+    "id": "ref-52",
+    "publisher": "MBIE Building Performance",
+    "title": "What needs to be checked?",
+    "url": "https://www.building.govt.nz/getting-started/your-rights-and-obligations/homeowner-rights-and-obligations/buying-a-house/what-needs-to-be-checked",
+    "excerpt": "the condition of drainage systems (are there any signs of flooding from a partially blocked sewer or stormwater drain?)",
+    "checkedOn": "2026-12-12",
+    "scope": "excerpt"
+  },
+  {
+    "id": "ref-53",
+    "publisher": "Auckland Council",
+    "title": "Resource consents: Frequently asked questions on Auckland's new planning rules",
+    "url": "https://ourauckland.aucklandcouncil.govt.nz/news/2022/08/resource-consents-frequently-asked-questions-on-auckland-s-new-planning-rules/",
+    "excerpt": "Changing the planning rules for what can be built on a property does not mean development must take place.",
+    "checkedOn": "2026-12-12",
+    "scope": "excerpt"
   }
 ]

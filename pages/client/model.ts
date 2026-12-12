@@ -23,7 +23,7 @@ export interface Message {
   vote?: Vote;
 }
 
-export type Chat = { id: string; title: string; messages: Message[] };
+export type Chat = { id: string; title: string; messages: Message[]; propertyChat?: boolean };
 type Reply = Pick<Message, 'mode' | 'answer' | 'citations'> & {
   receipt: string;
   availability?: Availability;

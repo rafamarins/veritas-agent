@@ -51,7 +51,8 @@ test('the browser clips complete characters and discards older turns first at th
     id: crypto.randomUUID(), question: 'settlement ' + '家'.repeat(limits.previousQuestion),
     answer: '家'.repeat(limits.previousAnswer), citations: [],
   }));
-  const payload = chatPayload(messages, 'settlement');
+  const payload = chatPayload(messages, 'settlement', 'bypass');
+  assert.equal(payload.cache, 'bypass');
   assert.ok(Buffer.byteLength(JSON.stringify(payload)) <= limits.bodyBytes);
   const chat = parseChat({ ...payload });
   assert.ok(chat.history.length > 0 && chat.history.length < limits.history);
