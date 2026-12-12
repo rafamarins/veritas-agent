@@ -13,7 +13,7 @@
     "ENABLE_JEV_REVIEW": false
   },
   "assets": {
-    "directory": "../pages/public",
+    "directory": "../dist/client",
     "binding": "ASSETS",
     "html_handling": "none"
   },

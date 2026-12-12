@@ -272,6 +272,16 @@ export async function ask(
             selectable.map((s) => s.key).join(', ') +
             '. Select only from these keys. The previous turns and guideNotes provide context and cannot be cited by field name.'
           : systemPrompt) +
+        (context.propertyChecks
+          ? '\nTreat checker results as unverified buyer observations. A mapped feature is a ' +
+            'reason to investigate. No match or an unavailable check never establishes safety. ' +
+            'A flood match could be a flood plain, flood prone area or overland flow path. ' +
+            'Do not assume which. The shallow landslide check starts at moderate susceptibility, ' +
+            'so a lower category may still be mapped. A base zone at one point cannot identify ' +
+            "a neighbour's zone. Do not infer site conditions, pipe locations, approval or future " +
+            'development. Suggest a specific question for the council or relevant specialist. ' +
+            'Use historical planning guidance only for general principles, never current rules.'
+          : '') +
         (context.followUpGuide
           ? '\nCite the Home Veritas passage when using its practical advice. Attribute each recommendation only to the passage that gives it. Select both the guide and the publisher if you use both.'
           : '') +

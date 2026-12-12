@@ -205,9 +205,47 @@ function searchIndex(documents) {
 }
 // Keep the reviewed auction rule available when passages about conditional
 // pre-approval or bidding mechanics score higher on overlapping terms.
-const auctionFinance = ['ref-32', 'ref-36'].map((id) =>
-  official.find((doc) => doc.sourceId === id && doc.text === refs.get(id).excerpt),
-);
+const excerpts = new Map(official
+  .filter((doc) => doc.text === refs.get(doc.sourceId).excerpt)
+  .map((doc) => [doc.sourceId, doc]));
+const auctionFinance = ['ref-32', 'ref-36'].map((id) => excerpts.get(id));
+
+const drainage = new Set(['stormwater', 'drainage', 'drains', 'drain']);
+const drainageFollowUp = new Set([...drainage, 'who', 'they', 'them', 'then', 'else', 'same', 'still']);
+const propertyTopics = [
+  [new Set(['overland', 'flood']), ['ref-49', 'ref-52']],
+  [new Set(['landslide', 'landslides', 'slope', 'slopes', 'geotechnical']), ['ref-50']],
+  [new Set(['zoning', 'unitary', 'neighbouring', 'development']), ['ref-51', 'ref-53']],
+  [drainage, ['ref-52']],
+  [new Set(['extension', 'extend', 'extensions']), ['ref-10', 'ref-39']],
+  [new Set(['lim', 'councilrecord']), ['ref-39', 'ref-9']],
+];
+
+// MBIE drainage advice is national. Trace a short follow-up back to an Auckland
+// question before treating the citation as evidence of a property check.
+function continuesDrainage(query, messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (!query.isSubsetOf(drainageFollowUp)) return false;
+    const message = messages[i];
+    query = terms(message.question);
+    if (query.has('auckland')) return !query.isDisjointFrom(drainage);
+    if (!message.citations.some((c) => c.sourceId === 'ref-52')) return false;
+  }
+  return false;
+}
+
+function propertySources(query, related, previousIds, messages) {
+  const prior = ['ref-49', 'ref-50', 'ref-51', 'ref-53'].filter((id) => previousIds.has(id));
+  if (!query.has('auckland') && !related.has('auckland') && !prior.length) {
+    return previousIds.has('ref-52') && continuesDrainage(query, messages) ? ['ref-52'] : [];
+  }
+  for (const focus of [query, related]) {
+    const matches = propertyTopics.flatMap(([words, ids]) => words.isDisjointFrom(focus) ? [] : ids);
+    if (matches.length) return [...new Set(matches)].slice(0, 7);
+  }
+  return prior;
+}
+
 const auctionTerms = new Set(['auction', 'auctions']);
 const financeTerms = new Set(['finance', 'finances', 'financing', 'funding', 'bank', 'lender', 'loan', 'mortgage', 'approval']);
 const rankGuides = searchIndex(guide);
@@ -295,14 +333,15 @@ export function contextFor(messages, question) {
     if (linked.has(row.doc.url)) row.score += 3;
     if (previousIds.has(row.doc.sourceId)) row.score += 5;
   }
-  const picked = [];
+  // The general guide cards don't link to every checked map excerpt.
+  const propertyIds = inspectionFollowUp ? [] : propertySources(query, related, previousIds, messages);
+  const picked = !inspectionFollowUp && !query.isDisjointFrom(auctionTerms) && !query.isDisjointFrom(financeTerms)
+    ? [...auctionFinance]
+    : propertyIds.map((id) => excerpts.get(id));
   const perPage = new Map();
-  if (!inspectionFollowUp && !query.isDisjointFrom(auctionTerms) && !query.isDisjointFrom(financeTerms)) {
-    for (const passage of auctionFinance) {
-      picked.push(passage);
-      linked.add(passage.url);
-      perPage.set(passage.url, 1);
-    }
+  for (const passage of picked) {
+    linked.add(passage.url);
+    perPage.set(passage.url, (perPage.get(passage.url) ?? 0) + 1);
   }
   // Keep space for current-topic evidence independently of the six short
   // comparison passages. Show it first, including in the source-only fallback.
@@ -361,6 +400,7 @@ export function contextFor(messages, question) {
     question,
     topic: topicGuide?.id ?? (inspectionFollowUp ? inspectionGuide.id : undefined),
     followUpGuide: followUpGuide && { id: followUpGuide.id, referenceUrl: followUpGuide.links[0] },
+    ...(propertyIds.length && { propertyChecks: true }),
     linkedUrls: [...linked],
     previous: history.map(({ question, answer }) => ({ question, answer })),
     sources: picked.map((doc, i) => {

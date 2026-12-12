@@ -189,7 +189,8 @@ export async function handleRequest(request, env, ctx) {
     const scope = scopeFor(question);
     const intent = !scope && input.cache !== 'bypass' ? matchCacheIntent(question, history) : null;
     const context = scope || intent ? null : contextFor(history, question);
-    const topic = intent?.topic ?? context?.topic ?? null;
+    // Private turns must not feed topic review or FAQ counts.
+    const topic = input.cache === 'bypass' ? null : intent?.topic ?? context?.topic ?? null;
     const { allowed, style } = await store.reserve(topic);
     if (!allowed) {
       const { message, availability } = dailyChatPause();
