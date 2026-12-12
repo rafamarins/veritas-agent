@@ -188,10 +188,11 @@ test('direct contact and booking requests get a capability reply, while drafting
   for (const question of [
     'Would you please arrange a private viewing?',
     'Can you call my lawyer for me?',
+    'I am buying a home. Please contact the agent for a viewing.',
   ]) {
     const reply = await (await handleRequest(post('/api/chat', { question }), env)).json();
     assert.equal(reply.mode, 'scope');
-    assert.match(reply.answer, /I can’t/);
+    assert.match(reply.answer, question.includes('viewing') ? /I can’t contact/ : /I can’t send/);
     assert.deepEqual(reply.citations, []);
     assert.ok(reply.receipt);
   }
