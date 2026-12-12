@@ -9,6 +9,6 @@ The journeys, voice checks and evals default to the standalone local app. Set `V
 
 The browser checks a publisher quote, follow-up after reload, separate browsers, changing and removing a vote, and clearing chat across tabs. Run `npm run test:history` for legacy migration, reopening a chat and isolated follow-up context. Run `npm run test:voice` for one-click dictation, cancellation, explicit sending and manual playback. After `npm run voice:prepare`, run `npm run test:voice -- --kokoro` for non-silent playback and `node test/transcribe.browser.mjs` for a recording transcribed on-device into an editable draft. Repeat both with `--webkit`. Only generate README images with the fictional journey and `-- --screenshots`.
 
-For reference changes, run `npm run references:refresh`. Check a quotation against the publisher and confirm failed fetches keep their earlier check dates. For review changes, configure the local Worker secret `TYPESAFE_API_KEY` and run `npm run review:local`. Check the stored decision and repeat the day to verify idempotence.
+For reference changes, run `npm run references:refresh`. Check a quotation against the publisher and confirm failed fetches keep their earlier check dates. For review changes, set `TYPESAFE_API_KEY` for the Python preview and enable the local Worker review flag as described in the README. Run `npm run review:local`. Check the stored decision and repeat the day to verify idempotence.
 
 Before publication, inspect the tracked files and reachable commit history for local settings, credentials and private transcripts.

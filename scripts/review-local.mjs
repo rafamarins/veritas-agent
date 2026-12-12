@@ -12,7 +12,7 @@ const response = await fetch(
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     redirect: 'error',
-    signal: AbortSignal.timeout(650000),
+    signal: AbortSignal.timeout(730000),
     body: JSON.stringify({
       cron: '17 4 * * *',
       scheduled_time: requested.getTime(),

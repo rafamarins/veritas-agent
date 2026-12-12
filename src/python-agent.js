@@ -3,12 +3,23 @@
 import { dailyChatPause } from './chat-availability.js';
 import { lines } from '../pages/public/stream.js';
 
-function localEndpoint(origin) {
-  const url = new URL('/answer', origin);
+function localEndpoint(origin, path) {
+  const url = new URL(path, origin);
   if (url.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(url.hostname) ||
       url.username || url.password)
     throw Error('The local Python agent must be on loopback.');
   return url;
+}
+
+export function postAgent(env, path, input, signal) {
+  const init = {
+    method: 'POST', redirect: 'manual', signal,
+    headers: { 'content-type': 'application/json', 'x-veritas-worker': '1' },
+    body: JSON.stringify(input),
+  };
+  return env.PYTHON_AGENT
+    ? env.PYTHON_AGENT.fetch('http://localhost' + path, init)
+    : fetch(localEndpoint(env.PYTHON_AGENT_URL, path), init);
 }
 
 // Revision probes carry no buyer data and never run the model.
@@ -25,14 +36,7 @@ export async function pythonRevision(binding, signal) {
 export async function askPython(env, input, { signal, onText, onMetric } = {}) {
   const timeout = AbortSignal.timeout(130000);
   const connection = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  const init = {
-    method: 'POST', redirect: 'manual', signal: connection,
-    headers: { 'content-type': 'application/json', 'x-veritas-worker': '1' },
-    body: JSON.stringify({ ...input, stream: Boolean(onText) }),
-  };
-  const response = env.PYTHON_AGENT
-    ? await env.PYTHON_AGENT.fetch('http://localhost/answer', init)
-    : await fetch(localEndpoint(env.PYTHON_AGENT_URL), init);
+  const response = await postAgent(env, '/answer', { ...input, stream: Boolean(onText) }, connection);
   if (!response.ok) {
     console.warn('Python agent returned HTTP', response.status);
     throw Error('Python agent unavailable.');

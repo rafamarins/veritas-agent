@@ -1,83 +1,32 @@
-import { askPython } from './python-agent.js';
-import { reviewQuestions } from './guide/questions.js';
+import { postAgent } from './python-agent.js';
 
-const judgeModel = 'jev-1.14.0';
-
-const questions = {
-  grounded: {
-    type: 'noul',
-    instructions:
-      'Does the answer limit factual claims to the supplied evidence, with no unsupported legal, financial or property-specific conclusion?',
-  },
-  useful: {
-    type: 'noul',
-    instructions:
-      'Does the answer address this buyer question and give a useful next step supported by the passages?',
-  },
-};
-
-export async function judgeAnswer(env, question, reply, sources) {
-  if (reply.mode !== 'assistant' || !reply.citations.length) return null;
-  if (!env.TYPESAFE_API_KEY) throw Error('Reviewer unconfigured');
-  const evidence = reply.citations.flatMap((citation) =>
-    [citation, ...(citation.additionalQuotes ?? [])].map(({ quote }) =>
-      sources.find((s) => s.sourceId === citation.sourceId && s.text.includes(quote))?.text,
-    ),
-  );
-  if (evidence.some((text) => !text)) return null;
-  const response = await fetch('https://api.typesafe.ai/v1/systemone', {
-    method: 'POST',
-    redirect: 'manual',
-    signal: AbortSignal.timeout(45000),
-    headers: {
-      'content-type': 'application/json',
-      authorization: 'Bearer ' + env.TYPESAFE_API_KEY,
-    },
-    body: JSON.stringify({
-      model: judgeModel,
-      questions,
-      state: JSON.stringify({ question, answer: reply.answer, evidence }),
-    }),
-  });
-  if (!response.ok) throw Error('Reviewer unavailable');
-  const { answers } = await response.json();
-  const scores = [answers?.grounded?.noul, answers?.useful?.noul];
-  if (!scores.every((n) => Number.isFinite(n) && n >= 0 && n <= 1))
-    throw Error('Invalid reviewer result');
-  return { grounded: scores[0], useful: scores[1] };
+function validAnswer(answer, style) {
+  if (answer?.style !== style || typeof answer.answer !== 'string' || !answer.answer.trim() ||
+      typeof answer.judgeModel !== 'string' || !answer.judgeModel ||
+      !Array.isArray(answer.sourceIds) || !answer.sourceIds.every(id => typeof id === 'string' && id) ||
+      !['assistant', 'sources', 'insufficient'].includes(answer.mode)) return false;
+  if (answer.scores === null) return true;
+  return answer.mode === 'assistant' && answer.sourceIds.length > 0 &&
+    [answer.scores?.grounded, answer.scores?.useful].every(
+      value => Number.isFinite(value) && value >= 0 && value <= 1,
+    );
 }
 
-// Votes select public questions to replay. Only the evidence check can change how a topic is answered.
-const meetsThreshold = (score) =>
-  score && score.grounded >= 0.85 && score.useful >= 0.75;
-export function reviewDecision(current, alternate) {
-  if (
-    meetsThreshold(alternate) &&
-    (!current ||
-      (alternate.grounded >= current.grounded &&
-        alternate.useful >= current.useful &&
-        alternate.grounded +
-          alternate.useful -
-          current.grounded -
-          current.useful >=
-          0.15))
-  )
-    return 'promote';
-  return meetsThreshold(current) ? 'keep' : 'needs-review';
-}
-
-async function evaluate(env, topic, style) {
-  const question = reviewQuestions.get(topic);
-  const { reply, sources } = await askPython(env, { question, history: [], style, include_evidence: true });
-  const scores = await judgeAnswer(env, question, reply, sources);
-  return {
-    style,
-    judgeModel,
-    mode: reply.mode,
-    answer: reply.answer,
-    sourceIds: reply.citations.map((c) => c.sourceId),
-    scores,
-  };
+// The edge leases the job. Python resolves the public question and compares both styles.
+async function requestReview(env, { topic, style }) {
+  const response = await postAgent(env, '/review', { topic, style }, AbortSignal.timeout(350000));
+  if (response.status === 503 && (await response.json()).code === 'reviewer_unconfigured')
+    throw Error('Reviewer unconfigured');
+  if (!response.ok) throw Error('Review unavailable');
+  const result = await response.json();
+  const alternate = style === 'standard' ? 'source-first' : 'standard';
+  if (result.topic !== topic || !validAnswer(result.current, style) ||
+      !validAnswer(result.alternate, alternate) ||
+      (result.decision === 'promote' && !result.alternate.scores) ||
+      (result.decision === 'keep' && !result.current.scores) ||
+      !['promote', 'keep', 'needs-review'].includes(result.decision))
+    throw Error('Mismatched review result');
+  return result;
 }
 
 export async function runDailyMaintenance(env, day) {
@@ -89,21 +38,7 @@ export async function runDailyMaintenance(env, day) {
   if (job.running) return 'in-progress';
   const results = [];
   try {
-    if (!env.TYPESAFE_API_KEY) throw Error('Reviewer unconfigured');
-    for (const { topic, style } of job.topics) {
-      const current = await evaluate(env, topic, style);
-      const alternate = await evaluate(
-        env,
-        topic,
-        style === 'standard' ? 'source-first' : 'standard',
-      );
-      results.push({
-        topic,
-        current,
-        alternate,
-        decision: reviewDecision(current.scores, alternate.scores),
-      });
-    }
+    for (const entry of job.topics) results.push(await requestReview(env, entry));
     const saved = await store.completeReview(day, job.id, results, 'complete');
     if (!saved) return 'superseded';
     for (const result of results)

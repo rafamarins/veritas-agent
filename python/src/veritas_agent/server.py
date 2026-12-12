@@ -1,7 +1,9 @@
 """Private HTTP transport for the Worker. Browser requests go through /api/chat."""
 
+import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import TypeVar
 
 from pydantic import ValidationError
 from starlette.applications import Starlette
@@ -11,10 +13,13 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from .contracts import AskRequest
+from .contracts import AskRequest, Input, ReviewRequest
 from .events import answer_events
 from .model import configured_model, release_revision
 from .retrieval.catalogue import load_catalogue
+from .review import review_topic
+
+RequestBody = TypeVar("RequestBody", bound=Input)
 
 
 @asynccontextmanager
@@ -42,7 +47,7 @@ async def revision(request: Request) -> Response:
     )
 
 
-async def answer(request: Request) -> Response:
+async def parse_body(request: Request, schema: type[RequestBody]) -> RequestBody | Response:
     if not worker_request(request):
         return Response(status_code=403)
     if request.headers.get("content-type", "").split(";")[0] != "application/json":
@@ -53,9 +58,15 @@ async def answer(request: Request) -> Response:
             return Response(status_code=413)
         body.extend(chunk)
     try:
-        query = AskRequest.model_validate_json(body)
+        return schema.model_validate_json(body)
     except ValidationError:
         return JSONResponse({"error": "Invalid agent request"}, status_code=400)
+
+
+async def answer(request: Request) -> Response:
+    query = await parse_body(request, AskRequest)
+    if isinstance(query, Response):
+        return query
     return StreamingResponse(
         answer_events(query, request.app.state.model, getattr(request.app.state, "revision", None)),
         media_type="application/x-ndjson",
@@ -63,11 +74,28 @@ async def answer(request: Request) -> Response:
     )
 
 
+async def review(request: Request) -> Response:
+    query = await parse_body(request, ReviewRequest)
+    if isinstance(query, Response):
+        return query
+    if query.topic not in load_catalogue().review_questions:
+        return JSONResponse({"error": "Unknown guide topic"}, status_code=400)
+    key = os.environ.get("TYPESAFE_API_KEY", "").strip()
+    if not key:
+        return JSONResponse({"code": "reviewer_unconfigured"}, status_code=503)
+    try:
+        result = await review_topic(query, request.app.state.model, key)
+    except Exception:  # noqa: BLE001 -- provider errors and credentials stay private.
+        return JSONResponse({"code": "review_failed"}, status_code=502)
+    return JSONResponse(result, headers={"cache-control": "no-store"})
+
+
 app = Starlette(
     routes=[
         Route("/health", health),
         Route("/revision", revision),
         Route("/answer", answer, methods=["POST"]),
+        Route("/review", review, methods=["POST"]),
     ],
     middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])],
     lifespan=lifespan,

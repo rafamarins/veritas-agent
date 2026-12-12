@@ -177,11 +177,11 @@ The report runs on demand against the existing SQLite object. It adds no writes 
 
 At 04:17 UTC the production Worker deletes receipts, budget counters and review records older than 30 days. Jev is disabled by default in production and local development. If explicitly enabled locally, it reviews up to two public guide questions per run. It starts with topics that received thumbs down or produced source-only answers in the past week. A rotating guide question keeps the review active on quiet days. Each vote can be changed or removed for 30 days.
 
-The Worker answers each public question with two fixed styles. One gives the usual answer. The other starts with what a source establishes. It checks the quotations, then sends the public question, generated answer and cited passages to TypeSafe's System One endpoint at `https://api.typesafe.ai/v1/systemone`. Jev `jev-1.14.0` scores source support and usefulness in one request. A review of two topics uses up to four requests against the configured TypeSafe account. [Jev documentation](https://docs.typesafe.ai/)
+The Worker sends the private Python service a guide topic ID and the current style. Python looks up the public question and generates two answers with empty history. One gives the usual answer. The other starts with what a source establishes. Python verifies all cited quotations before sending the public question, generated answer and supporting passages to TypeSafe's System One endpoint at `https://api.typesafe.ai/v1/systemone`. Jev `jev-1.14.0` scores source support and usefulness in one request. A review of two topics uses up to four requests against the configured TypeSafe account. [Jev documentation](https://docs.typesafe.ai/)
 
 The alternate style needs at least 0.85 for support and 0.75 for usefulness. When both answers can be scored, neither score may fall and their combined improvement must reach 0.15. These are initial thresholds for this project. If neither answer meets both thresholds, the run flags the topic for review. A failed judge run keeps the current style. Votes can move a question up the review list. They cannot rewrite prompts or edit guidance.
 
-For a fresh local setup, export `TYPESAFE_API_KEY` from your secret manager before running `npm run model:local`. The setup script writes it to the private, ignored `worker/.dev.vars`. For an existing checkout, add that key to the same file and restart `npm run dev`. For an intentional local Jev review, enable `ENABLE_JEV_REVIEW` in the local Worker configuration before starting Wrangler, then run `npm run review:local`. Repeating a completed day skips the model calls.
+For a local review, set `ENABLE_JEV_REVIEW` to `true` in `worker/wrangler.local.jsonc`, export `TYPESAFE_API_KEY` from your secret manager and start `npm run dev`. The preview also reads existing settings from the ignored `worker/.dev.vars`. The Python service uses the key for Jev. Run `npm run review:local` and inspect the decision in the Worker output. Repeating a completed day skips the model calls. A failed batch leaves the stored styles intact and can be retried. Restore the local flag to `false` after testing.
 
 ## Chat safeguards
 
@@ -241,7 +241,7 @@ With Ollama running on port 11434 and the model installed, run `npm run eval:cac
 | [Browser chat](pages/public/app.js) and [device history](pages/public/history.js) | Saved chats, migration from the original history, follow-ups and votes |
 | [HTTP handler](src/http.js) and [shared storage](src/quality-store.js) | Input limits, receipts, votes and the daily budget |
 | [Voice controls](pages/public/voice.js) | Editable dictation and on-device playback |
-| [Daily review](src/review.js) and [buyer eval cases](python/evals/datasets/cases.json) | Jev decisions and reproducible checks |
+| [Review decisions](python/src/veritas_agent/review/decision.py), [schedule](src/review.js) and [buyer eval cases](python/evals/datasets/cases.json) | Jev decisions and reproducible checks |
 | [Worker configuration](worker/wrangler.jsonc) and [Pages configuration](pages/wrangler.jsonc) | Private agent binding, Durable Objects, rate limiting, cron and Pages binding |
 
 [Contributor instructions](AGENTS.md) · [Verification skill](.agents/skills/verify-veritas/SKILL.md)
