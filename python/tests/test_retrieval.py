@@ -1,6 +1,10 @@
 import json
 from pathlib import Path
 
+import pytest
+
+from veritas_agent.answering.evidence import Evidence
+from veritas_agent.answering.prompts import instructions
 from veritas_agent.retrieval import context_for
 from veritas_agent.retrieval.publishers import publisher_documents
 
@@ -94,3 +98,67 @@ def test_expanded_index_keeps_dates_and_rejects_old_urls(tmp_path):
         "Seed.",
         "Reviewed detail.",
     ]
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        (
+            "No match for a flood plain, flood prone area or overland flow path. Drainage?",
+            {"ref-49", "ref-52"},
+        ),
+        (
+            "Stormwater unknown. What about drains and consents for an extension?",
+            {"ref-52", "ref-10"},
+        ),
+        ("Moderate or higher shallow landslide susceptibility. Which slope reports?", {"ref-50"}),
+        (
+            "Base zone identified at the address point. What about development next door?",
+            {"ref-51", "ref-53"},
+        ),
+        ("What if the LIM and property file are missing consent records?", {"ref-39", "ref-9"}),
+    ],
+)
+def test_auckland_checks_keep_publisher_evidence_for_follow_ups(question, expected):
+    original = "My Auckland map check. " + question
+    history = [{"question": original, "answer": "Check with the council.", "citations": []}]
+    for context in (context_for([], original), context_for(history, "Who can check that for me?")):
+        evidence = Evidence.from_context(context)
+        sources = {
+            s["sourceId"]
+            for s in evidence.selectable.values()
+            if s["kind"] == "reference" and s["checkedOn"] and s["quote"] in s["text"]
+        }
+        assert expected <= sources
+        prompt = instructions(context, list(evidence.selectable), "standard", streaming=True)
+        assert "never establishes safety" in prompt
+        assert "Do not assume which" in prompt
+        assert "lower category may still be mapped" in prompt
+        assert "a neighbour's zone" in prompt
+    assert not context_for([], "Who can check that for me?").get("propertyChecks")
+
+
+@pytest.mark.parametrize(
+    ("city", "question", "expected"),
+    [
+        ("Auckland", "What should I ask them?", True),
+        ("Wellington", "What should I ask them?", False),
+        ("Auckland", "What about mortgages?", False),
+    ],
+)
+def test_drainage_follow_up_keeps_only_auckland_property_context(city, question, expected):
+    original = (
+        f"My {city} map check couldn’t confirm a stormwater feature. Before planning "
+        "an extension, what should I ask the council about drains and consents?"
+    )
+    history = [
+        {"question": q, "answer": "Ask the council.", "citations": [{"sourceId": "ref-52"}]}
+        for q in (original, "Who can check that for me?")
+    ]
+    context = context_for(history, question)
+    assert context.get("propertyChecks", False) is expected
+    if expected:
+        evidence = Evidence.from_context(context)
+        assert any(s["sourceId"] == "ref-52" for s in evidence.selectable.values())
+        prompt = instructions(context, list(evidence.selectable), "standard", streaming=True)
+        assert "never establishes safety" in prompt

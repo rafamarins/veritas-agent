@@ -28,5 +28,6 @@ class BuyerContext(TypedDict):
     previous: list[dict[str, str]]
     sources: list[Passage]
     topic: NotRequired[str]
+    propertyChecks: NotRequired[bool]
     language: NotRequired[str]
     followUpGuide: NotRequired[RelatedGuide]

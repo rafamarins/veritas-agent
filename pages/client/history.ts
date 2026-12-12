@@ -90,9 +90,9 @@ export function earlierTurns(messages: Message[], question: string): ChatTurn[] 
 }
 
 // Count the wire representation, including JSON escapes and multibyte text.
-export function chatPayload(messages: Message[], question: string): ChatRequest {
+export function chatPayload(messages: Message[], question: string, cache?: ChatRequest['cache']): ChatRequest {
   const history = earlierTurns(messages, question);
-  const payload = { question, history };
+  const payload = { question, history, cache };
   const encoder = new TextEncoder();
   while (encoder.encode(JSON.stringify(payload)).byteLength > limits.bodyBytes) {
     if (!history.length) throw Error('Your question is too large to send.');

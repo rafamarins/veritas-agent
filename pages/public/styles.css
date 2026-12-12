@@ -760,3 +760,82 @@ body[data-chat] :is(.house, .intro-text, .starters, .return-note) {
   font-weight: 650;
   color: var(--muted);
 }
+
+/* Keep the checker choices next to the docked composer in the guide. */
+[data-embedded]:has(.property):not([data-chat-paused]) :is(.starters, #library, #quick-answers, .hero:has(#chat-nav[hidden])) {
+  display: none;
+}
+[data-embedded]:has(.property) :is(.intro-text, .house) {
+  display: none;
+}
+[data-embedded]:has(.property) .hero-layout {
+  padding-block: 0;
+}
+.property {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding-block: 16px;
+}
+[data-embedded] #composer:has(#question[rows="5"]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.property h2:focus {
+  outline: none;
+}
+.property h2 {
+  font-size: clamp(1.45rem, 6vw, 1.9rem);
+}
+.property button {
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.property .dismiss {
+  font-size: 0.875rem;
+  text-decoration: underline;
+  color: var(--muted);
+}
+.property p,
+.property-option {
+  grid-column: 1 / -1;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+.property p {
+  color: var(--muted);
+  margin-top: 6px;
+}
+.property p:last-of-type {
+  margin-bottom: 16px;
+}
+.property .property-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 8px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  padding: 12px 0;
+}
+.property-option strong {
+  font-size: 1rem;
+}
+.property-option span:not(.suggestion) {
+  font-weight: 650;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.property-option .mapped {
+  padding-inline: 5px;
+  background: var(--yellow);
+}
+.property-option .suggestion {
+  grid-column: 1 / -1;
+  color: var(--blue);
+}
+.property-option:is(:hover, :focus-visible) .suggestion {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

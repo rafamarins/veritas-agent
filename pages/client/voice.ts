@@ -37,7 +37,7 @@ export function stopVoice() {
 export function syncComposerActions() {
   const busy = question.readOnly || Boolean(capture);
   $('#send', HTMLButtonElement).disabled = busy;
-  for (const button of document.querySelectorAll<HTMLButtonElement>('.starter'))
+  for (const button of document.querySelectorAll<HTMLButtonElement>('.starter, .property-option'))
     button.disabled = busy;
   dictate.disabled = !provider || question.readOnly;
   const listening = capture?.listening === true;

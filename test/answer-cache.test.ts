@@ -86,7 +86,7 @@ test('a paraphrase warms the canonical public answer, then a streamed hit avoids
 });
 
 test('history, personal details, scope and explicit bypass never consume or populate a shared answer', async () => {
-  const { send, calls, entries, agent } = fixture();
+  const { send, calls, entries, agent, records } = fixture();
   await send(paraphrase);
   const history = [{ id: crypto.randomUUID(), question: 'My fictional lawyer is Jo.', answer: 'Understood.', sourceIds: [] }];
   for (const [question, extra] of [
@@ -98,6 +98,7 @@ test('history, personal details, scope and explicit bypass never consume or popu
     assert.equal(reply.cacheStatus, 'bypass');
     assert.equal(required(calls.at(-1)).question, question);
   }
+  assert.deepEqual(records.at(-1), [null, 'assistant'], 'explicit bypass excludes topic review');
   const scope = await (await send('Please email my lawyer about settlement.')).json<PublicReply>();
   assert.equal(scope.mode, 'scope');
   assert.equal(scope.cacheStatus, 'bypass');

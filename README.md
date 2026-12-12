@@ -4,6 +4,14 @@ Ask Veritas helps people buying a home in New Zealand. Ask what to look for at a
 
 In the buying guide, open **Ask Veritas** to ask a question while keeping your place. Close the panel to return to the guide. Reopening it on the same page restores your conversation and any unfinished draft.
 
+### Ask about these checks
+
+In the Auckland checker, choose **Ask about these checks**. Review the map results and pick a question about drainage, an extension, a slope, neighbouring development or missing records. Edit it before sending. Each selection starts a separate conversation. If you already have a draft, send or clear it first.
+
+The guide sends only four statuses to its same-origin chat frame. The [v1 receiver](pages/client/property.ts) rejects extra fields, unsupported versions and incomplete results. The frame keeps the results in memory until dismissal, navigation, panel close or submission. Only the question you send and its chat history go to the agent. Property chats and their follow-ups bypass the shared answer cache and topic review, even after reopening a saved chat.
+
+A flood match can mean a flood plain, flood prone area or overland flow path. Shallow landslide matches start at moderate susceptibility. The zoning check only identifies a base zone at the address point. An unknown result or no match cannot rule out a hazard. Ask the council about the current rules and records for each site.
+
 ## Screenshots
 
 [![Ask Veritas start page with the chat input and suggested questions for a home viewing](docs/ask-veritas.png)](docs/ask-veritas.png)
@@ -88,7 +96,7 @@ The edge calls the same Python answering engine for chat, public cache misses an
 
 The app uses the Home Veritas artwork, fonts and boxed arrow. Its 52 topic cards and 82 detailed questions cover the buying process. The questions also have Brazilian Portuguese, Spanish and Simplified Chinese versions. [Read the buying guide](https://rafael.co.nz/outros/home-veritas/)
 
-The [catalogue](sources/references.json) covers all 48 references in the guide. A clean checkout includes short, verified quotations from 44 publisher pages and links to four lookup tools. A buyer can use the Auckland Flood Viewer to look up their own address. The chat cannot see that search.
+The [catalogue](sources/references.json) covers the 48 guide references and five additional Auckland Council and MBIE pages. A clean checkout includes short, verified quotations from 49 publisher pages and links to four lookup tools. A buyer can use the Auckland Flood Viewer to look up their own address. The chat cannot see that search.
 
 Run the Python indexer to refresh the local HTML and PDF passages from the publishers.
 
@@ -209,11 +217,15 @@ npx playwright install chromium webkit
 npm run test:journey
 npm run test:journey -- --webkit
 npm run test:history
+node test/property.browser.ts
+node test/property.browser.ts --webkit
 npm run test:voice
 npm run eval:setup
 npm run eval
 npm run eval:cache
 ```
+
+The property test mounts a fictional same-origin guide in Playwright and checks desktop and mobile widths. Add `--live` to exercise the local agent for the desktop conversation and inspect its citations.
 
 With the voice assets prepared, run `npm run test:voice -- --kokoro` to check playback of two sentences and `npm run test:transcribe` to dictate a fictional question. Use `npm run test:voice -- --kokoro --webkit` and `npm run test:transcribe -- --webkit` to check WebKit.
 
