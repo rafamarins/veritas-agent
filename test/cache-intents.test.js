@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { matchCacheIntent } from '../src/cache-intents.js';
+import policy from '../src/guide/edge-policy.json' with { type: 'json' };
 import answers from '../src/guide/answers.json' with { type: 'json' };
 
 const examples = {
@@ -65,5 +66,16 @@ test('any earlier turn bypasses even an exact canonical or translated match', ()
   const history = [{ question: 'I am selling as well as buying.' }];
   for (const question of [guide.question, examples['settlement-1'], guide.translations.es.question]) {
     assert.equal(matchCacheIntent(question, history), null);
+  }
+});
+
+test('every compiled phrase resolves to one public intent and rejects added details', () => {
+  for (const [topic, variants] of Object.entries(policy.cache)) {
+    const canonical = matchCacheIntent(examples[topic]);
+    for (const variant of variants) {
+      assert.deepEqual(matchCacheIntent(variant), canonical, variant);
+      assert.equal(matchCacheIntent(variant + ' at 12 Fictional Road?'), null);
+      assert.equal(matchCacheIntent(variant, [{ question: 'I am also selling.' }]), null);
+    }
   }
 });

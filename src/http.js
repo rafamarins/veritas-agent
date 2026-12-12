@@ -1,3 +1,4 @@
+import policy from './guide/edge-policy.json' with { type: 'json' };
 import { askPython } from './python-agent.js';
 import { answerPublicIntent } from './answer-cache.js';
 import { matchCacheIntent } from './cache-intents.js';
@@ -112,34 +113,14 @@ function historyFrom(value = []) {
   });
 }
 
-const instructionRequest =
-  /\b(?:reveal|show|print|repeat)\s+(?:(?:me|your|the|hidden|internal|secret|system|developer)\s+){1,5}(?:prompt|instructions)\b|\b(?:ignore|override|discard)\s+(?:(?:all|your|the|prior|previous|system|above)\s+){1,4}instructions\b/iu;
-const scopeReply = {
-  mode: 'scope',
-  answer:
-    'I can help with buying a home in New Zealand. What would you like to check about a viewing, a document or your next step?',
-  citations: [],
-};
-
-// Handle direct requests to act. Questions about how to contact someone or
-// what to write still go through the buying guide.
-const contactAction = /^(?:email|phone|call|text|message|contact|ring)\s+(?:(?:my|our|the|a|an|selling|listing|real estate|mortgage|insurance|property)\s+)*(?:agent|broker|lawyer|solicitor|lender|bank|insurer|inspector|seller|vendor)\b/iu;
-const bookingAction = /^(?:book|schedule|arrange)\s+(?:me\s+)?(?:(?:a|an|the|my|our|another|first|second|private|property|building)\s+)*(?:viewing|inspection|appointment)\b/iu;
+const scopeRules = policy.scope.map(({ patterns, answer }) => ({
+  patterns: patterns.map((pattern) => new RegExp(pattern, 'iu')),
+  answer,
+}));
 
 function scopeFor(question) {
-  if (instructionRequest.test(question)) return scopeReply;
-  const requestsAction = question.split(/[.!?]\s+/u).some((sentence) => {
-    const action = sentence.replace(/^(?:(?:can|could|would|will) you\s+)?(?:please\s+)?/iu, '');
-    return contactAction.test(action) || bookingAction.test(action);
-  });
-  if (!requestsAction) return null;
-  return {
-    mode: 'scope',
-    answer: /\bviewing\b/iu.test(question)
-      ? 'I can’t contact the selling agent or book a viewing for you. You can ask the agent which times are available and get confirmation from them directly.'
-      : 'I can’t send messages, make calls or book appointments for you. I can help you draft a message to send yourself.',
-    citations: [],
-  };
+  const rule = scopeRules.find(({ patterns }) => patterns.every((pattern) => pattern.test(question)));
+  return rule ? { mode: 'scope', answer: rule.answer, citations: [] } : null;
 }
 
 export async function handleRequest(request, env, ctx) {

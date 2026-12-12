@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import policy from './guide/edge-policy.json' with { type: 'json' };
 import guideAnswers from './guide/answers.json' with { type: 'json' };
 import references from '../sources/references.json' with { type: 'json' };
 import snapshot from './guide/reference-index.json' with { type: 'json' };
@@ -7,7 +8,6 @@ const guideTopics = new Set(guideAnswers.map(({ id }) => id));
 const utcDay = () => new Date().toISOString().slice(0, 10);
 const maxChatRequests = 200;
 const cacheLifetimeMs = 24 * 60 * 60 * 1000;
-const reviewSeeds = ['inspect-1', 'budget-2', 'deposit-1', 'decide-6'];
 
 // Reconstruct only public citation fields from this deployment's source index.
 function publicCitation(citation) {
@@ -152,24 +152,12 @@ export class VeritasQuality extends DurableObject {
       id,
       Date.now(),
     );
-    const rows = this.sql
-      .exec(
-        `
-      SELECT topic, SUM(CASE WHEN vote=-1 THEN 2 ELSE 0 END + CASE WHEN mode NOT IN ('assistant','cached') THEN 1 ELSE 0 END) AS trouble
-      FROM replies WHERE topic IS NOT NULL AND day BETWEEN date(?, '-7 days') AND ? GROUP BY topic
-      HAVING trouble > 0 ORDER BY trouble DESC, topic LIMIT 2`,
-        day,
-        day,
-      )
-      .toArray();
-    const seed =
-      reviewSeeds[
-        Math.floor(Date.parse(day + 'T00:00:00Z') / 86400000) %
-          reviewSeeds.length
-      ];
+    const { rankTopics, seeds, limit } = policy.review;
+    const rows = this.sql.exec(rankTopics, day, day, limit).toArray();
+    const seed = seeds[Math.floor(Date.parse(day + 'T00:00:00Z') / 86400000) % seeds.length];
     const topics = [...new Set([...rows.map((r) => r.topic), seed])]
-      .filter((t) => guideTopics.has(t))
-      .slice(0, 2);
+      .filter((topic) => guideTopics.has(topic))
+      .slice(0, limit);
     return {
       id,
       topics: topics.map((topic) => ({ topic, style: this.style(topic) })),

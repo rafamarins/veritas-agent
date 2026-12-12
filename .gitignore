@@ -6,6 +6,8 @@ dist/
 .env*
 .DS_Store
 test-results/
+src/guide/edge-policy.json
+src/guide/edge-policy.json.*.tmp
 src/guide/reference-index.json
 src/guide/reference-index.json.*.tmp
 
