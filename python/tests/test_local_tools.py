@@ -12,8 +12,8 @@ from veritas_tools.guide import write_quick_answers
 
 def test_generate_approved_answers_from_current_guide(tmp_path):
     (tmp_path / "src").symlink_to(ROOT / "src", target_is_directory=True)
-    (tmp_path / "pages/public").mkdir(parents=True)
-    target = Path("pages/public/quick-answers.js")
+    (tmp_path / "pages/client").mkdir(parents=True)
+    target = Path("pages/client/quick-answers.ts")
     write_quick_answers(tmp_path)
     assert (tmp_path / target).read_bytes() == (ROOT / target).read_bytes()
 

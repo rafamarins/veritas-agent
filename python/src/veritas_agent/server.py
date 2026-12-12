@@ -13,7 +13,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from .contracts import AskRequest, Input, ReviewRequest
+from .contracts import LIMITS, AskRequest, Input, ReviewRequest
 from .events import answer_events
 from .model import configured_model, release_revision
 from .retrieval.catalogue import load_catalogue
@@ -54,7 +54,7 @@ async def parse_body(request: Request, schema: type[RequestBody]) -> RequestBody
         return Response(status_code=415)
     body = bytearray()
     async for chunk in request.stream():
-        if len(body) + len(chunk) > 65536:
+        if len(body) + len(chunk) > LIMITS.agent_body_bytes:
             return Response(status_code=413)
         body.extend(chunk)
     try:

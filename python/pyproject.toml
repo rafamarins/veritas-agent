@@ -21,6 +21,7 @@ dev = [
     "httpx2>=2.18,<3",
     "pypdf>=6.4,<8",
     "pytest>=9,<10",
+    "python-dotenv>=1,<2",
     "ruff>=0.14,<1",
     "ty>=1.4,<2",
 ]

@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2024",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node"
+    ],
+    "rootDirs": [
+      "test",
+      "pages/client"
+    ]
+  },
+  "include": [
+    "test/*.browser.ts",
+    "test/local-app.ts",
+    "scripts/journey.ts"
+  ]
+}

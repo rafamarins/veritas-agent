@@ -36,3 +36,6 @@ __pycache__/
 *.py[cod]
 
 worker/.deploy-*.jsonc
+
+# Browser modules emitted by tsc from pages/client/
+/pages/public/*.js

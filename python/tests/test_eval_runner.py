@@ -13,7 +13,14 @@ from evals.promptfoo_adapter import get_assert
 
 def test_preview_preserves_mount_and_bypasses_cache(monkeypatch):
     monkeypatch.setenv("VERITAS_BASE_URL", "http://localhost:8787/outros/home-veritas/ask")
-    history = [{"id": "earlier", "question": "What is a LIM?"}]
+    history = [
+        {
+            "id": "02260472-f687-478f-880e-18d814ca247b",
+            "question": "What is a LIM?",
+            "answer": "Check with your council.",
+            "sourceIds": ["ref-9"],
+        }
+    ]
     reply = {"receipt": "fresh", "answer": "Council records", "citations": [], "mode": "assistant"}
 
     def handle(request):

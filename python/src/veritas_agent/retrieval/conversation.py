@@ -4,6 +4,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from ..contracts import LIMITS
 from .catalogue import Catalogue
 from .tokenizer import terms
 
@@ -66,6 +67,11 @@ def follow_up(
 
 
 def relevant_history(messages: Sequence[Mapping], query: tuple[str, ...]) -> list[Mapping]:
-    older = [(len(set(query).intersection(terms(m["question"]))), m) for m in messages[:-6]]
+    older = [
+        (len(set(query).intersection(terms(m["question"]))), m)
+        for m in messages[: -LIMITS.recent_turns]
+    ]
     older.sort(key=lambda row: row[0], reverse=True)
-    return [m for count, m in older[:2] if count] + list(messages[-6:])
+    return [m for count, m in older[: LIMITS.history - LIMITS.recent_turns] if count] + list(
+        messages[-LIMITS.recent_turns :]
+    )

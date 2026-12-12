@@ -14,7 +14,7 @@ The buyer saw a garage converted into a bedroom. When they ask about a carport i
 
 ## Try it locally
 
-Use Node.js 24 or 26, npm, [uv](https://docs.astral.sh/uv/getting-started/installation/) and an Ollama chat model with JSON output. The agent requires Python 3.11 or later. uv installs a compatible interpreter and the locked dependencies on first run. Start Ollama, then run these commands.
+Use macOS or Linux with Node.js 24 or 26, npm, [uv](https://docs.astral.sh/uv/getting-started/installation/) and an Ollama chat model with JSON output. The agent requires Python 3.11 or later. uv installs a compatible interpreter and the locked dependencies on first run. Start Ollama, then run these commands.
 
 ```sh
 git clone https://github.com/rafamarins/veritas-agent.git
@@ -57,6 +57,14 @@ The [Python preparation tool](python/veritas_tools/speech) checks the SHA-256 di
 Whisper Tiny detects the spoken language and transcribes up to 30 seconds at a time on your device. First use downloads about 66 MB. **Read aloud** uses a locally installed voice in your browser's language. If an English voice is missing, it can use Kokoro, which downloads about 117 MB on first playback. Both models share a runtime and load from this site. [Whisper Tiny model](https://huggingface.co/openai/whisper-tiny) · [Kokoro model](https://huggingface.co/hexgrad/Kokoro-82M)
 
 If on-device dictation is unavailable, supported browsers offer their own speech recognition in the browser's language. A note under the microphone tells you when the browser may use its speech service.
+
+## Shared request contracts
+
+[Python request models](python/src/veritas_agent/contracts.py) define the chat, feedback and private agent payloads. Run `npm run contracts:prepare` after editing them and commit the [generated TypeScript](pages/client/contracts.ts) with the Python changes. The browser and Worker import the same types, field names, ID patterns and limits. The Worker checks public input before reserving budget. Python validates the private request independently.
+
+The browser sends up to six recent turns and two relevant older turns. It clips text at complete UTF-16 characters, then drops older turns if the encoded JSON exceeds 32 KiB. The current question is always preserved. Text limits use the same UTF-16 units as the HTML input. Transport caps apply to UTF-8 bytes.
+
+Edit the browser under [pages/client](pages/client/). Development and build commands compile it into ignored JavaScript modules in `pages/public/`. Run `npm run browser:watch` alongside a running preview to recompile browser edits. Wrangler loads the TypeScript Worker and Pages function directly. The [Python launcher](python/veritas_tools/launch/) uses POSIX sockets and signals for the private agent and cache checks.
 
 ## Python agent
 
@@ -111,7 +119,7 @@ In a new chat, “What happens on settlement day?” and “Can you explain the 
 
 Python prepares the [Worker policy](python/veritas_tools/policy) before local development, builds, tests and cache evaluations. It lists the complete English questions eligible for reuse, the ordered scope replies and the query that ranks daily review topics. The Worker applies these rules locally, so a scope reply needs no agent request and review ranking stays beside the feedback data. After editing a rule, run `npm run policy:prepare` to rebuild the ignored `src/guide/edge-policy.json` file for an active preview.
 
-The [matcher](src/cache-intents.js) recognises eight general guide topics. It accepts the published question in English, Brazilian Portuguese, Spanish and Simplified Chinese, and equivalent English phrasings. Matching uses the entire question. A follow-up, an extra condition such as late funds, a personal address, or an unfamiliar phrasing takes the usual chat path. The shared cache only receives answers generated from the canonical public question.
+The [matcher](src/cache-intents.ts) recognises eight general guide topics. It accepts the published question in English, Brazilian Portuguese, Spanish and Simplified Chinese, and equivalent English phrasings. Matching uses the entire question. A follow-up, an extra condition such as late funds, a personal address, or an unfamiliar phrasing takes the usual chat path. The shared cache only receives answers generated from the canonical public question.
 
 Entries expire after 24 hours. Each topic, language and answer style has its own entry. Hosted cache keys include the Worker version ID and the digest of the Python code, locked dependencies, image definition and public guide snapshot. A change to either value starts a fresh cache. Simultaneous requests can each generate an answer before the first write completes. The edge rate limit and shared daily request limit still apply to hits. The completed API reply reports `cacheStatus` as `hit`, `miss` or `bypass`. A miss means lookup was attempted, even if the generated reply was ineligible for storage. Send `"cache": "bypass"` to request a fresh answer. The daily review also generates fresh answers. [Cloudflare version metadata](https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/)
 
@@ -207,9 +215,9 @@ npm run eval
 npm run eval:cache
 ```
 
-With the voice assets prepared, run `npm run test:voice -- --kokoro` to check playback of two sentences and `node test/transcribe.browser.mjs` to dictate a fictional question. Add `--webkit` to either command to check WebKit.
+With the voice assets prepared, run `npm run test:voice -- --kokoro` to check playback of two sentences and `npm run test:transcribe` to dictate a fictional question. Use `npm run test:voice -- --kokoro --webkit` and `npm run test:transcribe -- --webkit` to check WebKit.
 
-The default test command runs the Worker suite and pytest. Use `npm run test:agent` for Python alone. Run `uv run --project python --locked ruff check python` for lint and `uv run --project python --locked ty check python/src python/evals` for types. The build compiles both Cloudflare bundles locally.
+The default test command runs the Worker suite, pytest and strict TypeScript checks. Use `npm run typecheck` to check all TypeScript targets independently. Use `npm run test:agent` for Python alone. Run `uv run --project python --locked ruff check python` for lint and `uv run --project python --locked ty check python/src python/evals python/veritas_tools` for types. The build compiles both Cloudflare bundles locally.
 
 ### Evaluate buyer answers
 
@@ -239,12 +247,12 @@ With Ollama running on port 11434 and the model installed, run `npm run eval:cac
 | File | What to look for |
 | --- | --- |
 | [Project prompt history](PROMPTS.md) | Rafael's prompts for this assignment |
-| [Python agent](python/src/veritas_agent/answering/service.py) and [edge transport](src/python-agent.js) | SDK orchestration, citation validation and the private HTTP contract |
+| [Python agent](python/src/veritas_agent/answering/service.py) and [edge transport](src/python-agent.ts) | SDK orchestration, citation validation and the private HTTP contract |
 | [Retrieval](python/src/veritas_agent/retrieval/context.py) | How the guide, the index and previous turns inform an answer |
-| [Browser chat](pages/public/app.js) and [device history](pages/public/history.js) | Saved chats, migration from the original history, follow-ups and votes |
-| [HTTP handler](src/http.js) and [shared storage](src/quality-store.js) | Input limits, receipts, votes and the daily budget |
-| [Voice controls](pages/public/voice.js) | Editable dictation and on-device playback |
-| [Review decisions](python/src/veritas_agent/review/decision.py), [schedule](src/review.js) and [buyer eval cases](python/evals/datasets/cases.json) | Jev decisions and reproducible checks |
+| [Browser chat](pages/client/app.ts) and [device history](pages/client/history.ts) | Saved chats, migration from the original history, follow-ups and votes |
+| [HTTP handler](src/http.ts) and [shared storage](src/quality-store.ts) | Input limits, receipts, votes and the daily budget |
+| [Voice controls](pages/client/voice.ts) | Editable dictation and on-device playback |
+| [Review decisions](python/src/veritas_agent/review/decision.py), [schedule](src/review.ts) and [buyer eval cases](python/evals/datasets/cases.json) | Jev decisions and reproducible checks |
 | [Worker configuration](worker/wrangler.jsonc) and [Pages configuration](pages/wrangler.jsonc) | Private agent binding, Durable Objects, rate limiting, cron and Pages binding |
 
 [Contributor instructions](AGENTS.md) · [Verification skill](.agents/skills/verify-veritas/SKILL.md)

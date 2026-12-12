@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import httpx2
 from agents import Model
 
-from veritas_agent.contracts import AskRequest
+from veritas_agent.contracts import LIMITS, AskRequest, ChatRequest, utf16_length
 from veritas_agent.events import answer_events
 
 
@@ -36,7 +36,9 @@ async def ask_preview(client: httpx2.AsyncClient, question: str, history: list[d
             "POST",
             preview_endpoint(),
             headers={"accept": "application/x-ndjson"},
-            json={"question": question, "history": history, "cache": "bypass"},
+            json=ChatRequest.model_validate(
+                {"question": question, "history": history, "cache": "bypass"}
+            ).model_dump(),
             follow_redirects=False,
             timeout=145,
         ) as response,
@@ -45,7 +47,7 @@ async def ask_preview(client: httpx2.AsyncClient, question: str, history: list[d
         async for line in response.aiter_lines():
             if not line.strip():
                 continue
-            if len(line) > 65536:
+            if utf16_length(line) > LIMITS.stream_record:
                 raise ValueError("Oversized chat record")
             event = json.loads(line)
             if not isinstance(event, dict):
