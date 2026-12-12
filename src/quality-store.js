@@ -9,7 +9,6 @@ const utcDay = () => new Date().toISOString().slice(0, 10);
 const maxChatRequests = 200;
 const cacheLifetimeMs = 24 * 60 * 60 * 1000;
 
-
 // Reconstruct only public citation fields from this deployment's source index.
 function publicCitation(citation) {
   if (citation?.kind !== 'reference') return null;
