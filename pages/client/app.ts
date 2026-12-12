@@ -101,11 +101,8 @@ function startPropertyChat(draft: string) {
     question.focus();
     return;
   }
-  // A previous draft may have kept the original chat open during handoff.
-  history.replaceState(null, '', '#new');
-  selectQuickTopic(null);
+  beginPropertyChat();
   stopVoice();
-  propertyDraft = true;
   render();
   question.value = draft;
   question.rows = 5;
@@ -114,6 +111,12 @@ function startPropertyChat(draft: string) {
   question.scrollTop = 0;
   $('.panel-content').scrollTop = 0;
   status.textContent = 'Review your question before sending.';
+}
+
+function beginPropertyChat() {
+  history.replaceState(null, '', '#new');
+  selectQuickTopic(null);
+  propertyDraft = true;
 }
 
 function selectQuickTopic(item: typeof quickTopics[number] | null) {
@@ -281,14 +284,17 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const text = trimQuestion(question.value);
   if (!text || $('#send', HTMLButtonElement).disabled) return;
-  const before = currentChat();
+  // An unfinished draft can keep the previous chat open through a handoff.
+  // Typed questions need the same isolation as suggested questions.
+  const before = checksPanel ? undefined : currentChat();
   if (!before && chats.length >= chatLimit) {
     status.textContent = 'Clear a saved chat to make room for a new one.';
     return;
   }
+  if (checksPanel) beginPropertyChat();
   const id = before?.id || crypto.randomUUID();
   const guideTurn = selectedGuideTurn;
-  const propertyChat = propertyDraft || before?.propertyChat === true || Boolean(checksPanel);
+  const propertyChat = propertyDraft || before?.propertyChat === true;
   dismissChecks();
   const controller = new AbortController();
   stopVoice();

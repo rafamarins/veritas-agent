@@ -68,22 +68,41 @@ def _guides(corpus: Catalogue, query: tuple[str, ...], follow: FollowUp):
 
 # These checked excerpts aren't linked from the general guide cards. Keep them
 # selectable even when a guide match would otherwise narrow the evidence.
+_DRAINAGE = {"stormwater", "drainage", "drains", "drain"}
 _PROPERTY_SOURCES = (
     ({"overland", "flood"}, ("ref-49", "ref-52")),
     ({"landslide", "landslides", "slope", "slopes", "geotechnical"}, ("ref-50",)),
     ({"zoning", "unitary", "neighbouring", "development"}, ("ref-51", "ref-53")),
-    ({"stormwater", "drainage", "drains", "drain"}, ("ref-52",)),
+    (_DRAINAGE, ("ref-52",)),
     ({"extension", "extend", "extensions"}, ("ref-10", "ref-39")),
     ({"lim", "councilrecord"}, ("ref-39", "ref-9")),
 )
 
 
-def _property_sources(query: tuple[str, ...], follow: FollowUp) -> list[str]:
+def _continues_drainage(query: tuple[str, ...], messages: Sequence[Mapping]) -> bool:
+    # MBIE's drainage guidance is national. Trace generic follow-ups back to
+    # an Auckland question, stopping when a different subject intervenes.
+    for message in reversed(messages):
+        if not set(query) <= {"who", "they", "them", "then", "else", "same", "still"} | _DRAINAGE:
+            return False
+        query = terms(message["question"])
+        if "auckland" in query:
+            return bool(_DRAINAGE.intersection(query))
+        if not any(c["sourceId"] == "ref-52" for c in message.get("citations", [])):
+            return False
+    return False
+
+
+def _property_sources(
+    query: tuple[str, ...], follow: FollowUp, messages: Sequence[Mapping]
+) -> list[str]:
     if follow.inspection:
         return []
     # A short second follow-up may only have the previous citation to go on.
     prior = sorted(follow.previous_ids & {"ref-49", "ref-50", "ref-51", "ref-53"})
     if "auckland" not in {*query, *follow.related} and not prior:
+        if "ref-52" in follow.previous_ids and _continues_drainage(query, messages):
+            return ["ref-52"]
         return []
     for focus in (query, follow.related):
         matches = [
@@ -140,7 +159,7 @@ def context_for(messages: Sequence[Mapping], question: str) -> BuyerContext:
     topic = next((doc for doc, _ in top if doc.id in corpus.review_questions), None)
     follow_guide = topic if follow.inspection else None
     linked = dict.fromkeys(url for _, urls in top[:3] for url in urls)
-    property_sources = _property_sources(query, follow)
+    property_sources = _property_sources(query, follow, messages)
     picked = _references(corpus, query, follow, top, linked, property_sources)
     guides = [doc for doc, _ in top[:3]]
     if follow.inspection and corpus.inspection not in guides:

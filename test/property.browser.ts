@@ -134,10 +134,23 @@ try {
     await panel.getByRole('button', { name: /Missing documents/ }).click();
     await send(1);
     assert.deepEqual(requests[2].history, []);
+    const previousChat = child.url();
+    await input.fill('Unfinished question about the previous home');
+    await post();
+    await panel.waitFor();
+    assert.equal(await input.inputValue(), 'Unfinished question about the previous home');
+    await input.fill('');
+    await input.fill('What should I ask about the garage at this home?');
+    await send(1);
+    assert.deepEqual(requests[3], {
+      question: 'What should I ask about the garage at this home?', history: [], cache: 'bypass',
+    });
+    assert.notEqual(child.url(), previousChat);
+    assert.equal(await child.locator('.turn').count(), 1);
     await child.getByRole('link', { name: 'New chat' }).click();
     await input.fill('A different viewing');
     await send(1);
-    assert.deepEqual(requests[3], { question: 'A different viewing', history: [] });
+    assert.deepEqual(requests[4], { question: 'A different viewing', history: [] });
     await child.goto(new URL('ask/', appURL).href);
     await child.locator('.panel-content').waitFor();
     await child.evaluate(data => {

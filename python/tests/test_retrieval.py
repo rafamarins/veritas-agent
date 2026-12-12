@@ -136,3 +136,29 @@ def test_auckland_checks_keep_publisher_evidence_for_follow_ups(question, expect
         assert "lower category may still be mapped" in prompt
         assert "a neighbour's zone" in prompt
     assert not context_for([], "Who can check that for me?").get("propertyChecks")
+
+
+@pytest.mark.parametrize(
+    ("city", "question", "expected"),
+    [
+        ("Auckland", "What should I ask them?", True),
+        ("Wellington", "What should I ask them?", False),
+        ("Auckland", "What about mortgages?", False),
+    ],
+)
+def test_drainage_follow_up_keeps_only_auckland_property_context(city, question, expected):
+    original = (
+        f"My {city} map check couldn’t confirm a stormwater feature. Before planning "
+        "an extension, what should I ask the council about drains and consents?"
+    )
+    history = [
+        {"question": q, "answer": "Ask the council.", "citations": [{"sourceId": "ref-52"}]}
+        for q in (original, "Who can check that for me?")
+    ]
+    context = context_for(history, question)
+    assert context.get("propertyChecks", False) is expected
+    if expected:
+        evidence = Evidence.from_context(context)
+        assert any(s["sourceId"] == "ref-52" for s in evidence.selectable.values())
+        prompt = instructions(context, list(evidence.selectable), "standard", streaming=True)
+        assert "never establishes safety" in prompt
