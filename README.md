@@ -52,6 +52,8 @@ To include on-device speech models, run this once before starting Wrangler or bu
 npm run voice:prepare
 ```
 
+The [Python preparation tool](python/veritas_tools/speech) checks the SHA-256 digest of each asset and reuses verified files. For dictation alone, run `npm run voice:prepare -- whisper`. For English playback alone, run `npm run voice:prepare -- kokoro`.
+
 Whisper Tiny detects the spoken language and transcribes up to 30 seconds at a time on your device. First use downloads about 66 MB. **Read aloud** uses a locally installed voice in your browser's language. If an English voice is missing, it can use Kokoro, which downloads about 117 MB on first playback. Both models share a runtime and load from this site. [Whisper Tiny model](https://huggingface.co/openai/whisper-tiny) · [Kokoro model](https://huggingface.co/hexgrad/Kokoro-82M)
 
 If on-device dictation is unavailable, supported browsers offer their own speech recognition in the browser's language. A note under the microphone tells you when the browser may use its speech service.
@@ -180,7 +182,7 @@ The Worker sends the private Python service a guide topic ID and the current sty
 
 The alternate style needs at least 0.85 for support and 0.75 for usefulness. When both answers can be scored, neither score may fall and their combined improvement must reach 0.15. These are initial thresholds for this project. If neither answer meets both thresholds, the run flags the topic for review. A failed judge run keeps the current style. Votes can move a question up the review list. They cannot rewrite prompts or edit guidance.
 
-For a local review, set `ENABLE_JEV_REVIEW` to `true` in `worker/wrangler.local.jsonc`, export `TYPESAFE_API_KEY` from your secret manager and start `npm run dev`. The preview also reads existing settings from the ignored `worker/.dev.vars`. The Python service uses the key for Jev. Run `npm run review:local` and inspect the decision in the Worker output. Repeating a completed day skips the model calls. A failed batch leaves the stored styles intact and can be retried. Restore the local flag to `false` after testing.
+For a local review, set `ENABLE_JEV_REVIEW` to `true` in `worker/wrangler.local.jsonc`, export `TYPESAFE_API_KEY` from your secret manager and start `npm run dev`. The preview also reads existing settings from the ignored `worker/.dev.vars`. The Python service uses the key for Jev. Run `npm run review:local` and inspect the decision in the Worker output. To select a specific UTC date, use `npm run review:local -- YYYY-MM-DD`. Repeating a completed day skips the model calls. A failed batch leaves the stored styles intact and can be retried. Restore the local flag to `false` after testing.
 
 ## Chat safeguards
 

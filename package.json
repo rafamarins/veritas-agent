@@ -29,9 +29,9 @@
     "preeval:cache": "npm run references:index",
     "preeval": "npm run references:index",
     "faq:query": "PYTHONPATH=python uv run --project python --locked python -m veritas_tools.faq",
-    "review:local": "node scripts/review-local.mjs",
+    "review:local": "uv run --directory python --locked python -m veritas_tools.review_local",
     "eval:setup": "cd evals && npm ci --legacy-peer-deps --include=optional --no-fund",
-    "voice:prepare": "node scripts/prepare-kokoro.mjs && node scripts/prepare-whisper.mjs",
+    "voice:prepare": "uv run --directory python --locked python -m veritas_tools.speech",
     "test:history": "node test/history.browser.mjs",
     "test:voice": "node test/voice.browser.mjs"
   },
