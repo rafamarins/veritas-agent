@@ -80,10 +80,9 @@ The app uses the Home Veritas artwork, fonts and boxed arrow. Its 52 topic cards
 
 The [catalogue](sources/references.json) covers all 48 references in the guide. A clean checkout includes short, verified quotations from 44 publisher pages and links to four lookup tools. A buyer can use the Auckland Flood Viewer to look up their own address. The chat cannot see that search.
 
-These commands add searchable passages from the publishers.
+Run the Python indexer to refresh the local HTML and PDF passages from the publishers.
 
 ```sh
-npx playwright install chromium
 npm run references:refresh
 ```
 
@@ -169,7 +168,7 @@ The report covers today and the preceding 29 UTC dates. A topic qualifies when i
 
 The command excludes receipt IDs from local `test-results/*-live-verification.json` files before counting. For additional known test traffic, append `-- path/to/receipts.json` to the command. Each file can contain an array of receipt UUIDs or reply objects with a `receipt` field. The first SQL comment shows how many distinct test receipts were excluded. These files are local to each checkout. Keep the generated SQL private because it contains the excluded test receipts. Older tests without a recorded receipt can still contribute to the totals.
 
-Review one candidate at a time. Open the publisher link and check that the guide’s cited answer applies to the general question. A downvote or property-specific condition deserves a closer look. The counts measure replies associated with a known guide topic; they cannot identify individual buyers or tell you their exact wording. To publish an approved entry, add its label and guide ID to `quickTopics`, run `node scripts/write-quick-answers.mjs`, and review both files in a PR. [Guide answers](src/guide/answers.json) · [Quick Answers list](src/chat-availability.js)
+Review one candidate at a time. Open the publisher link and check that the guide’s cited answer applies to the general question. A downvote or property-specific condition deserves a closer look. The counts measure replies associated with a known guide topic; they cannot identify individual buyers or tell you their exact wording. To publish an approved entry, add its label and guide ID to `src/guide/quick-topics.json`, run `npm run guide:prepare`, and review both files in a PR. [Guide answers](src/guide/answers.json) · [Quick Answers list](src/guide/quick-topics.json)
 
 The report runs on demand against the existing SQLite object. It adds no writes or model calls to chat. Each run uses a Data Studio request and SQL reads from the account’s existing allowance. [Cloudflare Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/)
 

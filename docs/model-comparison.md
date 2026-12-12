@@ -10,7 +10,7 @@ Install uv and start Ollama. From the repository root, prepare the source index 
 
 ```sh
 npm ci
-node scripts/index-references.mjs
+npm run references:index
 ollama pull qwen2.5:7b
 uv run --directory python --locked python -m evals.comparison http://127.0.0.1:11434 qwen2.5:7b
 ```
