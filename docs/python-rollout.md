@@ -20,6 +20,10 @@ docker compose -f deploy/compose.yaml exec -T agent python -c 'from urllib.reque
 
 Confirm the agent is healthy, the response contains a 64-character SHA-256 digest and the tunnel shows a healthy connector in the dashboard. The digest covers the agent source, dependencies, image definition and packaged guide data. Each Python instance behind this tunnel should run the same release.
 
+### Optional daily review
+
+Leave `ENABLE_JEV_REVIEW` disabled during the upgrade. Roll out the Python service with its private `/review` route before enabling the scheduled Worker job. To enable Jev, supply `TYPESAFE_API_KEY` to the agent through Compose and set `ENABLE_JEV_REVIEW` to `true` in the Worker configuration. The Worker sends a topic ID and style. Python reconstructs both public guide answers, scores them with Jev and returns the decision for storage. Disable the flag before rolling back to an older Python image.
+
 ## Connect the Worker
 
 Create the account-specific HTTP VPC Service once. The destination is loopback inside the connector's network namespace. Creating the service requires the Connectivity Directory Admin role. Deploying with an existing binding requires Connectivity Directory Bind or Admin. [VPC service configuration](https://developers.cloudflare.com/workers-vpc/configuration/vpc-services/)

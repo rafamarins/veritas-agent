@@ -42,11 +42,6 @@ async def answer_events(
                 event["revision"] = revision
             if reply.pop("providerQuotaExceeded", False):
                 event["providerQuotaExceeded"] = True
-            if request.include_evidence:
-                event["sources"] = [
-                    {"sourceId": source["sourceId"], "text": source["text"]}
-                    for source in context["sources"]
-                ]
             await queue.put(event)
         except Exception:  # noqa: BLE001 -- end the stream without exposing provider errors.
             # Buyer text and provider error bodies must never reach the Worker logs.

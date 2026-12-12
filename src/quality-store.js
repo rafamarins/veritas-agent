@@ -1,8 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
-import { reviewQuestions } from './guide/questions.js';
+import guideAnswers from './guide/answers.json' with { type: 'json' };
 import references from '../sources/references.json' with { type: 'json' };
 import snapshot from './guide/reference-index.json' with { type: 'json' };
 
+const guideTopics = new Set(guideAnswers.map(({ id }) => id));
 const utcDay = () => new Date().toISOString().slice(0, 10);
 const maxChatRequests = 200;
 const cacheLifetimeMs = 24 * 60 * 60 * 1000;
@@ -111,7 +112,7 @@ export class VeritasQuality extends DurableObject {
       'INSERT INTO replies (id,day,topic,mode) VALUES(?,?,?,?)',
       id,
       utcDay(),
-      reviewQuestions.has(topic) ? topic : null,
+      guideTopics.has(topic) ? topic : null,
       mode,
     );
     return id;
@@ -167,7 +168,7 @@ export class VeritasQuality extends DurableObject {
           reviewSeeds.length
       ];
     const topics = [...new Set([...rows.map((r) => r.topic), seed])]
-      .filter((t) => reviewQuestions.has(t))
+      .filter((t) => guideTopics.has(t))
       .slice(0, 2);
     return {
       id,

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runDailyMaintenance } from '../src/review.js';
-import { reviewQuestions } from '../src/guide/questions.js';
 import { handleRequest } from '../src/http.js';
 
 test('a bound Python agent receives policies only after admission and keeps evidence off the public reply', async () => {
@@ -48,39 +47,78 @@ test('a bound Python agent receives policies only after admission and keeps evid
   assert.deepEqual(metrics, ['bypass', 'model_call']);
 });
 
-test('the daily review requests both styles using only a public Python replay', async (t) => {
+function reviewResult(topic) {
+  const answer = {
+    mode: 'assistant', judgeModel: 'jev-1.14.0', answer: 'Check the plans.', sourceIds: ['ref-9'],
+    scores: { grounded: 0.9, useful: 0.8 },
+  };
+  return {
+    topic, decision: 'keep',
+    current: { ...answer, style: 'standard' },
+    alternate: { ...answer, style: 'source-first' },
+  };
+}
+
+test('the daily job sends only a public topic and style, and commits a completed day once', async () => {
   const topic = 'inspect-1';
-  const styles = [];
+  const calls = [];
   const saved = [];
   const store = {
     pruneExpired() {},
     beginReview: () => saved.length ? null : { id: 'lease', topics: [{ topic, style: 'standard' }] },
-    completeReview(day, lease, results) { saved.push(...results); return true; },
+    completeReview(...args) { saved.push(args); return true; },
   };
   const env = {
-    QUALITY: { getByName: () => store }, ENABLE_JEV_REVIEW: true, TYPESAFE_API_KEY: 'fixture',
+    QUALITY: { getByName: () => store }, ENABLE_JEV_REVIEW: true,
     PYTHON_AGENT: { async fetch(url, init) {
-      const request = JSON.parse(init.body);
-      assert.equal(request.question, reviewQuestions.get(topic));
-      assert.deepEqual(request.history, []);
-      assert.equal(request.include_evidence, true);
-      styles.push(request.style);
-      return new Response(JSON.stringify({
-        type: 'done', topic, sources: [{ sourceId: 'ref-1', text: 'Fictional passage.' }],
-        reply: { mode: 'assistant', answer: 'Fictional reply.', citations: [
-          { sourceId: 'ref-1', quote: 'Fictional passage.' },
-        ] },
-      }));
+      calls.push({ url, body: JSON.parse(init.body) });
+      assert.equal(init.headers['x-veritas-worker'], '1');
+      assert.equal(init.redirect, 'manual');
+      return Response.json(reviewResult(topic));
     } },
   };
-  const judge = t.mock.method(globalThis, 'fetch', async (_, options) => {
-    const { state } = JSON.parse(options.body);
-    assert.deepEqual(JSON.parse(state).evidence, ['Fictional passage.']);
-    return Response.json({ answers: { grounded: { noul: 1 }, useful: { noul: 1 } } });
-  });
   assert.equal(await runDailyMaintenance(env, '2026-01-01'), 'complete');
   assert.equal(await runDailyMaintenance(env, '2026-01-01'), 'already-reviewed');
-  assert.deepEqual(styles, ['standard', 'source-first']);
-  assert.equal(saved[0].decision, 'keep');
-  assert.equal(judge.mock.callCount(), 2);
+  assert.deepEqual(calls, [{ url: 'http://localhost/review', body: { topic, style: 'standard' } }]);
+  assert.deepEqual(saved, [['2026-01-01', 'lease', [reviewResult(topic)], 'complete']]);
+});
+
+test('a mismatched second topic cannot apply a partial batch of style changes', async () => {
+  const topics = ['inspect-1', 'budget-2'].map((topic) => ({ topic, style: 'standard' }));
+  const commits = [];
+  const store = {
+    pruneExpired() {},
+    beginReview: () => ({ id: 'lease', topics }),
+    completeReview(...args) { commits.push(args); },
+  };
+  const env = {
+    QUALITY: { getByName: () => store }, ENABLE_JEV_REVIEW: true,
+    PYTHON_AGENT: { fetch: () => Response.json({ ...reviewResult('inspect-1'), decision: 'promote' }) },
+  };
+  await assert.rejects(runDailyMaintenance(env, '2026-01-01'), /could not finish/);
+  assert.deepEqual(commits, [['2026-01-01', 'lease', [], 'needs-review']]);
+});
+
+test('incomplete or unscored promotions leave the current policy intact', async () => {
+  const topic = 'inspect-1';
+  const result = reviewResult(topic);
+  for (const alternate of [
+    { style: 'source-first' },
+    { ...result.alternate, scores: null },
+    { ...result.alternate, scores: { grounded: 1.1, useful: 0.8 } },
+    { ...result.alternate, answer: '' },
+  ]) {
+    const commits = [];
+    const store = {
+      pruneExpired() {},
+      beginReview: () => ({ id: 'lease', topics: [{ topic, style: 'standard' }] }),
+      completeReview(...args) { commits.push(args); },
+    };
+    const env = {
+      QUALITY: { getByName: () => store }, ENABLE_JEV_REVIEW: true,
+      PYTHON_AGENT: { fetch: () => Response.json({ ...result, alternate, decision: 'promote' }) },
+    };
+    await assert.rejects(runDailyMaintenance(env, '2026-01-01'), /could not finish/);
+    assert.deepEqual(commits, [['2026-01-01', 'lease', [], 'needs-review']]);
+  }
 });

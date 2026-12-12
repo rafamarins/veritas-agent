@@ -31,4 +31,8 @@ class AskRequest(Input):
     style: Style = "standard"
     policies: dict[str, Style] = Field(default_factory=dict)
     stream: bool = False
-    include_evidence: bool = False
+
+
+class ReviewRequest(Input):
+    topic: Annotated[str, Field(min_length=1, max_length=65)]
+    style: Style

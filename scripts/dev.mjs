@@ -15,6 +15,7 @@ process.once('SIGTERM', () => controller.abort());
 const agent = await startPythonAgent({
   modelUrl: local.OLLAMA_URL ?? process.env.OLLAMA_URL,
   modelName: local.OLLAMA_MODEL ?? process.env.OLLAMA_MODEL,
+  reviewerKey: local.TYPESAFE_API_KEY ?? process.env.TYPESAFE_API_KEY,
   port: 8795, verbose: true,
 });
 let preview;

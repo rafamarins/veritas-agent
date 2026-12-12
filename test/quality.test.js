@@ -4,7 +4,7 @@ import { earlierTurns } from '../pages/public/history.js';
 import { quickTopics } from '../pages/public/quick-answers.js';
 import answers from '../src/guide/answers.json' with { type: 'json' };
 import { handleRequest } from '../src/http.js';
-import { judgeAnswer, runDailyMaintenance, reviewDecision } from '../src/review.js';
+import { runDailyMaintenance } from '../src/review.js';
 
 const post = (path, data, headers = {}) =>
   new Request('https://veritas.example' + path, {
@@ -205,75 +205,6 @@ test('direct contact and booking requests get a capability reply, while drafting
   }
   assert.equal(fetch.mock.callCount(), 2);
 });
-test('a daily style change needs stronger evidence and usefulness', () => {
-  const base = { grounded: 0.6, useful: 0.7 };
-  assert.equal(reviewDecision(base, null), 'needs-review');
-  assert.equal(
-    reviewDecision(base, { grounded: 0.8, useful: 1 }),
-    'needs-review',
-  );
-  assert.equal(
-    reviewDecision(
-      { grounded: 0.94, useful: 0.8 },
-      { grounded: 0.93, useful: 0.99 },
-    ),
-    'keep',
-  );
-  assert.equal(
-    reviewDecision(
-      { grounded: 0.9, useful: 0.85 },
-      { grounded: 0.93, useful: 0.88 },
-    ),
-    'keep',
-  );
-  assert.equal(
-    reviewDecision(base, { grounded: 0.94, useful: 0.9 }),
-    'promote',
-  );
-});
-test('Jev receives only the supplied public replay and scores both checks', async (t) => {
-  const mock = t.mock.method(globalThis, 'fetch', async () =>
-    Response.json({
-      answers: { grounded: { noul: 0.91 }, useful: { noul: 0.84 } },
-    }),
-  );
-  const env = { TYPESAFE_API_KEY: 'test-only' };
-  const reply = {
-    mode: 'assistant',
-    answer: 'Compare the plans.',
-    citations: [{ sourceId: 'ref-9', quote: 'Compare the plans.' }],
-  };
-  const result = await judgeAnswer(
-    env,
-    'Which plans should I ask for?',
-    reply,
-    [{ sourceId: 'ref-9', text: 'Compare the plans.' }],
-  );
-  assert.deepEqual(result, { grounded: 0.91, useful: 0.84 });
-  const [endpoint, options] = mock.mock.calls[0].arguments;
-  assert.equal(endpoint, 'https://api.typesafe.ai/v1/systemone');
-  assert.equal(options.headers.authorization, 'Bearer test-only');
-  assert.equal(JSON.parse(options.body).model, 'jev-1.14.0');
-  assert.equal(options.redirect, 'manual');
-  assert.deepEqual(
-    Object.keys(JSON.parse(JSON.parse(options.body).state)).sort(),
-    ['answer', 'evidence', 'question'],
-  );
-  await assert.rejects(
-    judgeAnswer({}, 'Question', reply, []),
-    /Reviewer unconfigured/,
-  );
-  mock.mock.mockImplementation(async () =>
-    Response.redirect('https://example.org/'),
-  );
-  await assert.rejects(
-    judgeAnswer(env, 'Question', reply, [
-      { sourceId: 'ref-9', text: 'Compare the plans.' },
-    ]),
-    /Reviewer unavailable/,
-  );
-  assert.equal(mock.mock.callCount(), 2);
-});
 test('scheduled cleanup runs without starting a Jev review unless explicitly enabled', async () => {
   const cleaned = [];
   const store = { pruneExpired: async (day) => cleaned.push(day) };
@@ -281,7 +212,6 @@ test('scheduled cleanup runs without starting a Jev review unless explicitly ena
     const env = {
       QUALITY: { getByName: () => store },
       ENABLE_JEV_REVIEW: flag,
-      TYPESAFE_API_KEY: 'test-only',
     };
     assert.equal(await runDailyMaintenance(env, '2026-01-01'), 'cleanup-only');
   }
@@ -291,11 +221,14 @@ test('an incomplete reviewer leaves the current policy unchanged and a repeated 
   const finished = [];
   const store = {
     pruneExpired: async () => {},
-    beginReview: async () => ({ id: 'lease', topics: [] }),
+    beginReview: async () => ({ id: 'lease', topics: [{ topic: 'inspect-1', style: 'standard' }] }),
     completeReview: async (...args) => finished.push(args),
   };
-  const env = { QUALITY: { getByName: () => store }, ENABLE_JEV_REVIEW: true };
-  await assert.rejects(runDailyMaintenance(env, '2026-01-01'));
+  const env = {
+    QUALITY: { getByName: () => store }, ENABLE_JEV_REVIEW: true,
+    PYTHON_AGENT: { fetch: () => Response.json({ code: 'reviewer_unconfigured' }, { status: 503 }) },
+  };
+  await assert.rejects(runDailyMaintenance(env, '2026-01-01'), /Reviewer unconfigured/);
   assert.deepEqual(finished[0].slice(2), [[], 'needs-review']);
   store.beginReview = async () => null;
   assert.equal(await runDailyMaintenance(env, '2026-01-01'), 'already-reviewed');
