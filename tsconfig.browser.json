@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [],
+    "rootDir": "pages/client",
+    "outDir": "pages/public",
+    "noEmitOnError": true,
+    "rewriteRelativeImportExtensions": true,
+    "noEmit": false
+  },
+  "include": [
+    "pages/client/**/*.ts"
+  ]
+}

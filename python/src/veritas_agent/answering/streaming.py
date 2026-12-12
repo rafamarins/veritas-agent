@@ -4,6 +4,7 @@ import json
 import re
 from collections.abc import AsyncIterable, Awaitable, Callable
 
+from ..contracts import LIMITS
 from .evidence import Evidence
 from .validation import MAX_ANSWER_LENGTH, display_prose, finish, insufficient, unquote_questions
 
@@ -36,7 +37,7 @@ async def read_answer(
             if not newline:
                 continue
             selected = evidence.select(json.loads(header))
-            if len({s["sourceId"] for s in selected}) > 3:
+            if len({s["sourceId"] for s in selected}) > LIMITS.citations:
                 raise ValueError("Too many sources")
             if not selected:
                 return insufficient()

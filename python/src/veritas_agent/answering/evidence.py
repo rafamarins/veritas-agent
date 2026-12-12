@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from ..contracts import LIMITS
 from ..retrieval.types import BuyerContext
 
 
@@ -106,7 +107,7 @@ def citations_for(selected: list[dict]) -> list[dict]:
     for source in [*selected, *companions]:
         key = (source["sourceId"], source.get("checkedOn"))
         if key not in citations:
-            if len(citations) < 3:
+            if len(citations) < LIMITS.citations:
                 citations[key] = citation(source)
             continue
         existing = citations[key]
