@@ -1,12 +1,12 @@
 // Run from the repository root. Every run starts with a new local Worker and database.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import guides from '../src/guide/answers.json' with { type: 'json' };
 import cases from './cache-cases.json' with { type: 'json' };
 import { openCacheRuntime } from './cache-runtime.mjs';
-import { evidence } from './provider.mjs';
 
 const { values: { ollama } } = parseArgs({ options: { ollama: { type: 'string' } } });
 let runtime;
@@ -25,12 +25,21 @@ async function check(question, status, expectedCalls, options = {}) {
   return reply;
 }
 
+// Check the exact citations returned by the Worker with the buyer suite's Python verifier.
+function assertVerified(citations) {
+  const result = execFileSync('uv', ['run', '--directory', 'python', '--locked', 'python', '-m', 'evals.evidence'], {
+    input: JSON.stringify(citations),
+    encoding: 'utf8',
+  });
+  assert.deepEqual(JSON.parse(result).invalidCitations, []);
+}
+
 function assertAdmitted(reply, guide) {
   assert.equal(reply.mode, 'assistant');
   assert.ok(reply.answer.trim());
   assert.ok(reply.citations.some((c) => c.url === guide.url), 'missing intended source for ' + guide.id);
   assert.ok(reply.citations.every((c) => c.kind === 'reference'));
-  assert.deepEqual(evidence(reply.citations, []).invalidCitations, []);
+  assertVerified(reply.citations);
 }
 
 function assertReplay(hit, first) {
@@ -139,7 +148,7 @@ if (!ollama) {
     const wrong = await check(q, 'miss', [q]);
     assert.equal(wrong.mode, 'assistant');
     assert.ok(wrong.citations.length > 0);
-    assert.deepEqual(evidence(wrong.citations, []).invalidCitations, []);
+    assertVerified(wrong.citations);
     assert.ok(wrong.citations.every((citation) => citation.url !== settlement.url));
     const recovered = await check(q, 'miss', [q]);
     assertAdmitted(recovered, settlement);

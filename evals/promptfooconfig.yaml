@@ -3,10 +3,10 @@ sharing: false
 prompts:
   - '{{question}}'
 providers:
-  - file://provider.mjs
+  - file://../python/evals/promptfoo_adapter.py
 defaultTest:
   assert:
-    - type: javascript
-      value: file://grade.mjs
+    - type: python
+      value: file://../python/evals/promptfoo_adapter.py
 tests:
-  - file://cases.json
+  - file://../python/evals/datasets/cases.json

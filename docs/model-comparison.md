@@ -12,10 +12,12 @@ Install uv and start Ollama. From the repository root, prepare the source index 
 npm ci
 node scripts/index-references.mjs
 ollama pull qwen2.5:7b
-node scripts/compare-models.mjs http://127.0.0.1:11434 qwen2.5:7b
+uv run --directory python --locked python -m evals.comparison http://127.0.0.1:11434 qwen2.5:7b
 ```
 
-Pass additional installed model names after the endpoint to compare them in order. The script preloads each model with an empty conversation, starts the local Python service, and sends the seven questions through retrieval and the Agents SDK. Each output line includes the model, answer mode, complete answer and first quotation for each citation. Timings start when the client sends the question. First-text time records the first validated answer fragment, or `null` when the agent returns excerpts. Total time covers retrieval, inference, validation and local HTTP streaming. The measurements below came from the earlier JavaScript agent.
+Pass additional installed model names after the endpoint to compare them in order. The command preloads each model with an empty conversation and runs the [seven questions](../python/evals/datasets/comparison.json) directly through Python retrieval and the Agents SDK.
+
+Each JSON line includes the model, sample, answer mode, complete answer and first quotation for each citation. Timing starts just before retrieval. `firstTextMs` measures time to the first validated text fragment and stays `null` if the agent emits none. `totalMs` includes model inference, validation and in-process streaming. The measurements below came from the earlier JavaScript agent.
 
 ## Original four-question benchmark on 19 November 2026
 

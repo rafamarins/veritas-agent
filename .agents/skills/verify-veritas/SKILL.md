@@ -3,7 +3,7 @@ name: verify-veritas
 description: Verify the single-page chat, anonymous feedback and daily answer review.
 ---
 
-Run `npm test` and `npm run build`. Install the eval tools once with `npm run eval:setup`. With the local app and Ollama running, run `npm run eval`, `npm run test:journey` and the same journey with `-- --webkit`. Inspect the app at desktop and mobile widths.
+Run `npm test` and `npm run build`. Install Promptfoo once with `npm run eval:setup`. With the local app and Ollama running, run `npm run eval` for all 17 buyer cases using the Python grader, `npm run test:journey` and the same journey with `-- --webkit`. Inspect the app at desktop and mobile widths.
 
 The journeys, voice checks and evals default to the standalone local app. Set `VERITAS_BASE_URL` to the local preview’s full chat URL, including `/outros/home-veritas/ask/`, to exercise the guide integration. The mounted journey checks the guide’s popup, keyboard dismissal, draft retention and direct chat return links.
 

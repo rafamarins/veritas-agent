@@ -1,0 +1,38 @@
+[
+  {
+    "sample": "LIM",
+    "question": "What does a LIM tell me about a house?"
+  },
+  {
+    "sample": "Follow-up",
+    "question": "The council paperwork only mentions a carport. Does that answer my earlier question?",
+    "history": [
+      {
+        "id": "62f1f206-8bc3-4264-8482-041742436c74",
+        "question": "I saw a garage converted into a bedroom. Which council records should I ask for?",
+        "answer": "Compare the council plans with the work you saw.",
+        "sourceIds": ["ref-9"]
+      }
+    ]
+  },
+  {
+    "sample": "Portuguese",
+    "question": "Aluguel é mesmo dinheiro jogado fora?"
+  },
+  {
+    "sample": "Portuguese free-form",
+    "question": "Estou vendo uma casa em Auckland. O que posso descobrir com um LIM e o que ele deixa de fora?"
+  },
+  {
+    "sample": "Spanish",
+    "question": "¿Alquilar es realmente tirar el dinero?"
+  },
+  {
+    "sample": "Chinese",
+    "question": "租房真的是在浪费钱吗？"
+  },
+  {
+    "sample": "Missing evidence",
+    "question": "Can you confirm that the insurer has already approved cover for my particular house?"
+  }
+]

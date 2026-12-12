@@ -6,10 +6,11 @@
   },
   "overrides": {
     "@hono/node-server": "2.1.9",
+    "cross-spawn": "7.1.1",
     "glob": "14.0.6",
-    "minimatch": "11.0.9"
+    "minimatch": "11.0.12"
   },
   "scripts": {
-    "evaluate": "PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 promptfoo eval -c promptfooconfig.yaml --no-cache --no-write --no-table --max-concurrency 1"
+    "evaluate": "PYTHONPATH=$PWD/../python PROMPTFOO_PYTHON=$PWD/../python/.venv/bin/python PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 uv run --project ../python --locked promptfoo eval -c promptfooconfig.yaml --no-cache --no-write --no-table --max-concurrency 1"
   }
 }

@@ -38,6 +38,26 @@ def ollama_endpoint(endpoint: str) -> str:
     return f"{url.scheme}://{url.netloc}/v1"
 
 
+def _model_client(endpoint: str, token: str) -> VeritasModelClient:
+    return VeritasModelClient(
+        base_url=endpoint,
+        api_key=token,
+        max_retries=0,
+        timeout=120,
+        http_client=DefaultAsyncHttpxClient(follow_redirects=False, trust_env=False),
+    )
+
+
+@asynccontextmanager
+async def ollama_model(endpoint: str, name: str) -> AsyncGenerator[Model, None]:
+    """Use the same local model settings for the preview and in-process evaluations."""
+    base_url = ollama_endpoint(endpoint)
+    if not name:
+        raise ValueError("Set OLLAMA_MODEL when using OLLAMA_URL")
+    async with _model_client(base_url, "ollama") as client:
+        yield OpenAIChatCompletionsModel(model=name, openai_client=client)
+
+
 @asynccontextmanager
 async def configured_model() -> AsyncGenerator[Model | None, None]:
     provider = os.environ.get("VERITAS_MODEL_PROVIDER", "ollama")
@@ -47,25 +67,14 @@ async def configured_model() -> AsyncGenerator[Model | None, None]:
         if not re.fullmatch(r"[0-9a-fA-F]{32}", account) or not token:
             raise ValueError("Workers AI requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN")
         endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1"
-        model_class, name = WorkersAIModel, WorkersAIModel.name
+        async with _model_client(endpoint, token) as client:
+            yield WorkersAIModel(model=WorkersAIModel.name, openai_client=client)
     elif provider == "ollama":
         url = os.environ.get("OLLAMA_URL")
         if not url:
             yield None
             return
-        endpoint = ollama_endpoint(url)
-        name = os.environ.get("OLLAMA_MODEL")
-        if not name:
-            raise ValueError("Set OLLAMA_MODEL when using OLLAMA_URL")
-        model_class, token = OpenAIChatCompletionsModel, "ollama"
+        async with ollama_model(url, os.environ.get("OLLAMA_MODEL", "")) as model:
+            yield model
     else:
         raise ValueError("VERITAS_MODEL_PROVIDER must be ollama or workers-ai")
-
-    async with VeritasModelClient(
-        base_url=endpoint,
-        api_key=token,
-        max_retries=0,
-        timeout=120,
-        http_client=DefaultAsyncHttpxClient(follow_redirects=False, trust_env=False),
-    ) as client:
-        yield model_class(model=name, openai_client=client)
